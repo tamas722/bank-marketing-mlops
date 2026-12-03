@@ -26,7 +26,7 @@ def test_classification_pipeline_trains():
     model = build_model(settings)
     model.fit(x_tr, y_tr)
     metrics = evaluate_model(model, x_te, y_te, settings)
-    assert {"accuracy", "precision", "recall", "f1"} <= set(metrics)
+    assert {"roc_auc", "accuracy", "precision", "recall", "f1"} <= set(metrics)
 
 
 def test_regression_pipeline_trains():
@@ -40,3 +40,28 @@ def test_regression_pipeline_trains():
     model.fit(x_tr, y_tr)
     metrics = evaluate_model(model, x_te, y_te, settings)
     assert {"rmse", "mae", "r2"} <= set(metrics)
+
+
+
+
+
+def test_categorical_target_and_leaky_column():
+    """az „igen”/„nem” értékekből 1/0 lesz"""
+    rng = np.random.default_rng(2)
+    n = 200
+    df = pd.DataFrame(
+        {
+            "age": rng.integers(18, 90, size=n),
+            "job": rng.choice(["admin.", "technician", "unknown"], size=n),
+            "duration": rng.integers(0, 1000, size=n),
+        }
+    )
+    df["y"] = np.where(df["age"] > 50, "yes", "no")
+    settings = Settings(target_column="y", positive_label="yes", drop_columns=("duration",), random_seed=0)
+    x_tr, x_te, y_tr, y_te = build_dataset(settings, frame=df)
+    assert "duration" not in x_tr.columns
+    assert set(y_tr.unique()) <= {0, 1}
+    model = build_model(settings)
+    model.fit(x_tr, y_tr)
+    metrics = evaluate_model(model, x_te, y_te, settings)
+    assert 0.0 <= metrics["roc_auc"] <= 1.0

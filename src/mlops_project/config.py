@@ -19,7 +19,8 @@ class Settings:
     test_size: float = 0.25
     random_seed: int = 42
     max_iter: int = 1000
-
+    positive_label: str = "yes"
+    drop_columns: tuple[str, ...] = ("duration",)
 
 def load_settings(project_root: Path | None = None) -> Settings:
     base_path = project_root or Path(__file__).resolve().parents[2]
@@ -32,10 +33,16 @@ def load_settings(project_root: Path | None = None) -> Settings:
         test_size=float(os.getenv("TEST_SIZE", "0.25")),
         random_seed=int(os.getenv("RANDOM_SEED", "42")),
         max_iter=int(os.getenv("MAX_ITER", "1000")),
+        positive_label=os.getenv("POSITIVE_LABEL", "yes").strip(),
+        drop_columns=_parse_list(os.getenv("DROP_COLUMNS", "duration")),
     )
     _validate(settings)
     return settings
 
+
+def _parse_list(value: str) -> tuple[str, ...]:
+    """Turn "a, b" into ("a", "b"); an empty string means no columns."""
+    return tuple(item.strip() for item in value.split(",") if item.strip())
 
 def _validate(settings: Settings) -> None:
     if settings.problem_type not in PROBLEM_TYPES:

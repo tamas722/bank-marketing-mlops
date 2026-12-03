@@ -25,7 +25,10 @@ def build_dataset(settings: Settings, frame: pd.DataFrame | None = None):
             f"(columns: {list(frame.columns)}). Set TARGET_COLUMN in .env."
         )
     features = frame.drop(columns=[settings.target_column])
+    features = features.drop(columns=[c for c in settings.drop_columns if c in features.columns])
     labels = frame[settings.target_column]
+    if settings.problem_type == "classification" and labels.dtype == object:
+        labels = (labels == settings.positive_label).astype(int)
     stratify = labels if settings.problem_type == "classification" else None
     return train_test_split(
         features,
