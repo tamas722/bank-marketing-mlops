@@ -26,6 +26,11 @@ test = [
     "pytest>=8.0.0",
 ]
 
+[tool.pytest.ini_options]
+markers = [
+    "live: needs the Docker Compose stack (MLflow) to be running; skipped otherwise",
+]
+
 [build-system]
 requires = ["hatchling"]
 build-backend = "hatchling.build"
