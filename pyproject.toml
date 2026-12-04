@@ -15,6 +15,10 @@ dependencies = [
     # Lift it for every week at once, after re-measuring the pins.
     "pandas>=2.0.0,<3",
     "python-dotenv>=1.0.0",
+    "mlflow==3.13.0",
+    "dvc[s3]>=3.67.1",
+    "joblib>=1.4.0",
+    "pyyaml>=6.0",
 ]
 
 [dependency-groups]
