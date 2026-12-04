@@ -1,0 +1,97 @@
+schema: '2.0'
+stages:
+  prepare:
+    cmd: uv run python src/main.py prepare
+    deps:
+    - path: data/bank_marketing.csv
+      hash: md5
+      md5: 43806afbb4c9ffcfe2adffe86f0292d7
+      size: 4912041
+    - path: src/mlops_project/data.py
+      hash: md5
+      md5: 77cd7cb7f9b856fa73d2f62abe9af368
+      size: 2160
+    - path: src/mlops_project/pipeline.py
+      hash: md5
+      md5: 1d40a400abf27db97e86006d9c533af4
+      size: 4674
+    params:
+      params.yaml:
+        data:
+          path: data/bank_marketing.csv
+          target: y
+          positive_label: yes
+          drop_columns:
+          - duration
+        prepare.test_size: 0.25
+        random_seed: 42
+    outs:
+    - path: data/processed/test.csv
+      hash: md5
+      md5: f4a2ce7e6229b9bd36c2f568c534208b
+      size: 1177962
+    - path: data/processed/train.csv
+      hash: md5
+      md5: 99b1ab602c6d3a7969da847c1d5f5a0a
+      size: 3532873
+  train:
+    cmd: uv run python src/main.py train
+    deps:
+    - path: data/processed/train.csv
+      hash: md5
+      md5: 99b1ab602c6d3a7969da847c1d5f5a0a
+      size: 3532873
+    - path: src/mlops_project/model.py
+      hash: md5
+      md5: 6df0f7a6142f4a9ebc52ef8142ecad84
+      size: 2433
+    - path: src/mlops_project/pipeline.py
+      hash: md5
+      md5: 1d40a400abf27db97e86006d9c533af4
+      size: 4674
+    - path: src/mlops_project/tracking.py
+      hash: md5
+      md5: 147ef0eab4edc4eb2d25ff4606572a47
+      size: 3319
+    params:
+      params.yaml:
+        train.C: 1.0
+        train.class_weight: balanced
+        train.max_iter: 1000
+    outs:
+    - path: models/mlflow_run_id.json
+      hash: md5
+      md5: da4f7d29b447abc8c8cb04c1bc8f42b3
+      size: 51
+    - path: models/model.pkl
+      hash: md5
+      md5: af1fec0d00801ab5891f6e9cdacd8cba
+      size: 6737
+  evaluate:
+    cmd: uv run python src/main.py evaluate
+    deps:
+    - path: data/processed/test.csv
+      hash: md5
+      md5: f4a2ce7e6229b9bd36c2f568c534208b
+      size: 1177962
+    - path: models/mlflow_run_id.json
+      hash: md5
+      md5: da4f7d29b447abc8c8cb04c1bc8f42b3
+      size: 51
+    - path: models/model.pkl
+      hash: md5
+      md5: af1fec0d00801ab5891f6e9cdacd8cba
+      size: 6737
+    - path: src/mlops_project/model.py
+      hash: md5
+      md5: 6df0f7a6142f4a9ebc52ef8142ecad84
+      size: 2433
+    - path: src/mlops_project/pipeline.py
+      hash: md5
+      md5: 1d40a400abf27db97e86006d9c533af4
+      size: 4674
+    outs:
+    - path: metrics/metrics.json
+      hash: md5
+      md5: ec7818b85edf33a30ec1d6df892c0aa0
+      size: 104
