@@ -1,43 +1,81 @@
-# My MLOps Project
+# Bank Marketing – ki köt le betétet?
 
-Your semester-long project for **Lifecycle of Artificial Intelligence Systems**.
-You start from this minimal, working baseline and grow it into a full MLOps
-project across HW1–HW5 — see [`HOMEWORK.md`](HOMEWORK.md).
+Féléves projekt a **Mesterséges intelligencia rendszerek életciklusa** (BMEVIHIBXAV054) tárgyhoz.
 
-This repo is **separate from the course materials**. The course repo (lectures,
-labs, datasets, homework briefs) you read and do the labs in; *this* repo is your
-own project, on your own dataset, and is what gets graded.
+**Mit jósol:** egy portugál bank telefonos kampányaiból (UCI Bank Marketing, 2008–2010) azt, hogy
+egy ügyfél a hívás után lekötött-e betétet (`y` = `yes`/`no`, bináris osztályozás). A cél egy
+hívólista sorrendje, ezért a fő metrika a ROC-AUC. A hívás hosszát (`duration`) kidobom, mert csak
+a hívás után derül ki (szivárgás). Részletek: [`docs/proposal.md`](docs/proposal.md),
+[`docs/DATA_DICTIONARY.md`](docs/DATA_DICTIONARY.md), a HW1 bizonyítékai: [`docs/hw1.md`](docs/hw1.md).
 
-## What's here
+## Mi fut benne
 
-```
-src/mlops_project/   config.py · data.py · model.py · cli.py   (a simple baseline pipeline)
-src/main.py          entry point
-tests/               smoke tests that pass on synthetic data (no dataset needed)
-data/                put your dataset here (see data/README.md)
-docs/                DATA_DICTIONARY.md (fill it in) + your proposal
-.env.example         configuration — copy to .env
-```
+| Rész | Mire jó |
+| --- | --- |
+| Docker Compose: Postgres + Silo + MLflow | kísérletkövetés és modellregiszter; a Silo az objektumtár az MLflow-nak és a DVC-nek |
+| DVC | az adat verziózása (a Gitben csak a mutató van), és a pipeline: `prepare → train → evaluate` |
+| `params.yaml` | minden, ami a modell eredményét befolyásolja (oszlopok, felosztás, `C`, `class_weight`) |
+| `.env` | csak bekötés: jelszavak, portok, címek (nincs a Gitben) |
 
-The baseline trains a scikit-learn `StandardScaler` + (logistic or linear)
-regression on a CSV you point it at — classification or regression, set by
-`PROBLEM_TYPE`. It's deliberately simple; the course is about the lifecycle, not
-the model.
+## Az adat
 
-## Quick start
+A Gitben csak a DVC-mutató van (`data/bank_marketing.csv.dvc`), maga a CSV a Silóban:
+
+| | |
+| --- | --- |
+| md5 | `43806afbb4c9ffcfe2adffe86f0292d7` |
+| size | 4 912 041 bájt |
+| sorok × oszlopok | 41 188 × 21 (20 bemenet + a `y` cél) |
+
+Az 1. verzió (az első 30 000 sor) a `d810dd6` commitban van, md5 `4da2254915c406898838ebb74cf8a2c4`.
+
+## Portok
+
+A laborok 55xx-es portjait használom, úgyhogy **egyszerre csak egy stack futhat**: indítás előtt
+állítsd le a laborét.
+
+| Szolgáltatás | Cím a gépen |
+| --- | --- |
+| MLflow felület | <http://127.0.0.1:5500> |
+| Silo S3 API | `http://127.0.0.1:5510` |
+| Silo konzol | <http://127.0.0.1:5511> (belépés: `S3_ACCESS_KEY` / `S3_SECRET_KEY` a `.env`-ből) |
+| Postgres | `127.0.0.1:5532` |
+
+## Futtatás
+
+Kell hozzá: Docker (Compose-zal), `uv`, `git`, `make`.
 
 ```bash
-cp .env.example .env          # set DATA_PATH, TARGET_COLUMN, PROBLEM_TYPE
-uv sync --all-groups
-uv run pytest -v              # green immediately (synthetic data)
-# drop your dataset in data/ and:
-uv run python src/main.py     # baseline metrics on your data
+git clone https://github.com/tamas722/bank-marketing-mlops.git
+cd bank-marketing-mlops
+cp .env.example .env        # és írd át a két change-me jelszót
+uv sync --all-groups        # a pontos csomagverziók az uv.lock-ból
+make up                     # Postgres + Silo + MLflow, megvárja, amíg egészségesek
+make dvc-pull               # letölti az adatot (és a pipeline kimeneteit) a Silóból
+make repro                  # lefuttatja a pipeline elavult szakaszait
+make metrics                # a metrikák (metrics/metrics.json)
+uv run pytest -q            # a tesztek (az élő teszt Docker nélkül kimarad)
 ```
 
-Prerequisites: `uv` (https://docs.astral.sh/uv/) and Python 3.12+ (uv installs it).
+**Friss gépen az első alkalommal** a Silo még üres, ott a `make dvc-pull` nem talál semmit. Ilyenkor
+az eredeti UCI fájlból kell előállítani az adatot, és feltölteni:
 
-## Next
+```bash
+uv run python scripts/convert_source.py path/to/bank-additional-full.csv
+make dvc-push
+```
 
-1. Add your dataset to `data/` and document it in `docs/DATA_DICTIONARY.md`.
-2. Write your one-page proposal in `docs/proposal.md` (Week 2 milestone).
-3. Follow [`HOMEWORK.md`](HOMEWORK.md) from HW1 onward.
+### Hasznos parancsok
+
+| Parancs | Mit csinál |
+| --- | --- |
+| `make up` / `make down` / `make down-v` | szolgáltatások indítása / leállítása / leállítás és a kötetek törlése |
+| `make dvc-status` | eltér-e a munkakönyvtár, a cache és a remote |
+| `make verify-data` | a lemezen lévő adat md5-je egyezik-e a mutatóval |
+| `make dag` | a pipeline gráfja |
+| `make runs-for-data` | az MLflow-futások, amelyek a mostani adatverzión tanultak |
+| `make register` / `make promote` | az utolsó futás modelljének regisztrálása / a `staging` alias ráállítása |
+| `make trace` | a lánc: alias → verzió → futás → git commit → adat md5 → Silo-cím |
+
+Egy hiperparaméter kipróbálása: írd át a `params.yaml`-ban (például `train.C`), és `make repro`.
+A DVC csak az érintett szakaszokat futtatja újra, és minden tanítás egy új MLflow-futás lesz.
