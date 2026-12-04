@@ -1,0 +1,20 @@
+# Everything that changes the model's result. DVC hashes this file, so a change
+# here makes the stages that use it stale (and only those).
+
+random_seed: 42
+
+data:
+  path: data/bank_marketing.csv
+  target: y
+  positive_label: "yes"
+  # Never shown to the model. `duration` (call length) is only known after the
+  # call, when the outcome is already known: keeping it is target leakage.
+  drop_columns: [duration]
+
+prepare:
+  test_size: 0.25
+
+train:
+  C: 1.0                  # inverse regularisation strength of LogisticRegression
+  class_weight: balanced  # balanced | none
+  max_iter: 1000
