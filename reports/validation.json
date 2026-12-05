@@ -1,0 +1,11 @@
+{
+  "source": "bank_marketing.csv",
+  "schema": "Ingestion",
+  "schema_version": "1.0.0",
+  "rows": 41188,
+  "columns": 21,
+  "passed": true,
+  "n_failure_cases": 0,
+  "by_check": {},
+  "failure_cases": []
+}

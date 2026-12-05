@@ -7,14 +7,22 @@ stages:
       hash: md5
       md5: 43806afbb4c9ffcfe2adffe86f0292d7
       size: 4912041
+    - path: reports/validation.json
+      hash: md5
+      md5: be0b4d3c168c0a8191cfd6f3331e1b64
+      size: 208
     - path: src/mlops_project/data.py
       hash: md5
       md5: 77cd7cb7f9b856fa73d2f62abe9af368
       size: 2160
     - path: src/mlops_project/pipeline.py
       hash: md5
-      md5: 1d40a400abf27db97e86006d9c533af4
-      size: 4674
+      md5: ffc627ea0f0b5c4115e45d244ab5837e
+      size: 9160
+    - path: src/mlops_project/schemas.py
+      hash: md5
+      md5: bbb6b221c8d795b9f91a7b3f36f20899
+      size: 4727
     params:
       params.yaml:
         data:
@@ -47,8 +55,8 @@ stages:
       size: 2433
     - path: src/mlops_project/pipeline.py
       hash: md5
-      md5: 1d40a400abf27db97e86006d9c533af4
-      size: 4674
+      md5: ffc627ea0f0b5c4115e45d244ab5837e
+      size: 9160
     - path: src/mlops_project/tracking.py
       hash: md5
       md5: 147ef0eab4edc4eb2d25ff4606572a47
@@ -61,7 +69,7 @@ stages:
     outs:
     - path: models/mlflow_run_id.json
       hash: md5
-      md5: 2ecabc11405aa0f59a52b438ad107d93
+      md5: 581256ef0caba4583b6a356bb30ff94c
       size: 51
     - path: models/model.pkl
       hash: md5
@@ -76,22 +84,138 @@ stages:
       size: 1177962
     - path: models/mlflow_run_id.json
       hash: md5
-      md5: 2ecabc11405aa0f59a52b438ad107d93
+      md5: 581256ef0caba4583b6a356bb30ff94c
       size: 51
     - path: models/model.pkl
       hash: md5
       md5: af1fec0d00801ab5891f6e9cdacd8cba
       size: 6737
+    - path: src/mlops_project/evaluation.py
+      hash: md5
+      md5: 329e52c6109f4bfb52f14d747eef69a7
+      size: 5851
     - path: src/mlops_project/model.py
       hash: md5
       md5: 6df0f7a6142f4a9ebc52ef8142ecad84
       size: 2433
     - path: src/mlops_project/pipeline.py
       hash: md5
-      md5: 1d40a400abf27db97e86006d9c533af4
-      size: 4674
+      md5: ffc627ea0f0b5c4115e45d244ab5837e
+      size: 9160
+    params:
+      params.yaml:
+        evaluation:
+          slices:
+            age_band:
+              column: age
+              kind: bins
+              bins:
+              - 17
+              - 30
+              - 45
+              - 60
+              - .inf
+              labels:
+              - 17-29
+              - 30-44
+              - 45-59
+              - 60+
+            contact:
+              column: contact
+              kind: category
+              labels:
+              - cellular
+              - telephone
+            previously_contacted:
+              column: pdays
+              kind: sentinel_flag
+              sentinel: 999
+              labels:
+              - never_contacted
+              - contacted_before
     outs:
     - path: metrics/metrics.json
       hash: md5
       md5: ec7818b85edf33a30ec1d6df892c0aa0
       size: 104
+    - path: metrics/slices.json
+      hash: md5
+      md5: 277a342c723cbd49078b569d2247ed4a
+      size: 2388
+  validate:
+    cmd: uv run python src/main.py validate
+    deps:
+    - path: data/bank_marketing.csv
+      hash: md5
+      md5: 43806afbb4c9ffcfe2adffe86f0292d7
+      size: 4912041
+    - path: src/mlops_project/schemas.py
+      hash: md5
+      md5: bbb6b221c8d795b9f91a7b3f36f20899
+      size: 4727
+    - path: src/mlops_project/validation.py
+      hash: md5
+      md5: 9d1b8a08b45f1e59c8359f279d194529
+      size: 3116
+    outs:
+    - path: reports/validation.json
+      hash: md5
+      md5: be0b4d3c168c0a8191cfd6f3331e1b64
+      size: 208
+  gate:
+    cmd: uv run python src/main.py gate
+    deps:
+    - path: metrics/baseline.json
+      hash: md5
+      md5: 8a80554c91d9fca8acb82f023de02f11
+      size: 3
+    - path: metrics/metrics.json
+      hash: md5
+      md5: ec7818b85edf33a30ec1d6df892c0aa0
+      size: 104
+    - path: metrics/slices.json
+      hash: md5
+      md5: 277a342c723cbd49078b569d2247ed4a
+      size: 2388
+    - path: models/mlflow_run_id.json
+      hash: md5
+      md5: 581256ef0caba4583b6a356bb30ff94c
+      size: 51
+    - path: src/mlops_project/baseline.py
+      hash: md5
+      md5: 5b049b094879392e50d2a10caf763842
+      size: 2879
+    - path: src/mlops_project/gates.py
+      hash: md5
+      md5: 651a3e0e0ab95ca70950ecf7d664a91c
+      size: 9007
+    - path: src/mlops_project/pipeline.py
+      hash: md5
+      md5: ffc627ea0f0b5c4115e45d244ab5837e
+      size: 9160
+    params:
+      params.yaml:
+        acceptance:
+          criteria_version: 1.0.0
+          minimum:
+            roc_auc: 0.78
+            f1: 0.42
+            recall: 0.55
+          regression:
+            primary_metric: roc_auc
+            max_drop: 0.005
+            also_report:
+            - f1
+            - recall
+          slice_rules:
+            metric: roc_auc
+            min_support: 100
+            min_positives: 30
+            min_value: 0.65
+            max_gap: 0.15
+          fairness: {}
+    outs:
+    - path: reports/gate.json
+      hash: md5
+      md5: fb79048f6f68e623292891ae3d92822b
+      size: 3533

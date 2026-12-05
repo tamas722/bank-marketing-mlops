@@ -1,0 +1,153 @@
+{
+  "verdict": "GO",
+  "criteria_version": "1.0.0",
+  "primary_metric": "roc_auc",
+  "summary": {
+    "passed": 11,
+    "failed": 0,
+    "skipped": 1
+  },
+  "deltas": {},
+  "checks": [
+    {
+      "id": "minimum.f1",
+      "kind": "minimum",
+      "metric": "f1",
+      "required": 0.42,
+      "observed": 0.4673,
+      "status": "pass",
+      "reason": null
+    },
+    {
+      "id": "minimum.recall",
+      "kind": "minimum",
+      "metric": "recall",
+      "required": 0.55,
+      "observed": 0.644,
+      "status": "pass",
+      "reason": null
+    },
+    {
+      "id": "minimum.roc_auc",
+      "kind": "minimum",
+      "metric": "roc_auc",
+      "required": 0.78,
+      "observed": 0.8047,
+      "status": "pass",
+      "reason": null
+    },
+    {
+      "id": "regression.roc_auc",
+      "kind": "regression",
+      "metric": "roc_auc",
+      "observed": 0.8047,
+      "baseline": null,
+      "status": "skipped",
+      "reason": "no baseline recorded (metrics/baseline.json is absent or empty): run `make baseline-sync` once a model is registered"
+    },
+    {
+      "id": "slice.age_band.17-29",
+      "kind": "slice",
+      "axis": "age_band",
+      "group": "17-29",
+      "n": 1373,
+      "n_positives": 212,
+      "metric": "roc_auc",
+      "observed": 0.8226,
+      "gap_to_aggregate": -0.0179,
+      "status": "pass",
+      "reason": null
+    },
+    {
+      "id": "slice.age_band.30-44",
+      "kind": "slice",
+      "axis": "age_band",
+      "group": "30-44",
+      "n": 5721,
+      "n_positives": 571,
+      "metric": "roc_auc",
+      "observed": 0.7742,
+      "gap_to_aggregate": 0.0305,
+      "status": "pass",
+      "reason": null
+    },
+    {
+      "id": "slice.age_band.45-59",
+      "kind": "slice",
+      "axis": "age_band",
+      "group": "45-59",
+      "n": 2896,
+      "n_positives": 258,
+      "metric": "roc_auc",
+      "observed": 0.7907,
+      "gap_to_aggregate": 0.014,
+      "status": "pass",
+      "reason": null
+    },
+    {
+      "id": "slice.age_band.60+",
+      "kind": "slice",
+      "axis": "age_band",
+      "group": "60+",
+      "n": 307,
+      "n_positives": 119,
+      "metric": "roc_auc",
+      "observed": 0.7462,
+      "gap_to_aggregate": 0.0585,
+      "status": "pass",
+      "reason": null
+    },
+    {
+      "id": "slice.contact.cellular",
+      "kind": "slice",
+      "axis": "contact",
+      "group": "cellular",
+      "n": 6515,
+      "n_positives": 977,
+      "metric": "roc_auc",
+      "observed": 0.8024,
+      "gap_to_aggregate": 0.0023,
+      "status": "pass",
+      "reason": null
+    },
+    {
+      "id": "slice.contact.telephone",
+      "kind": "slice",
+      "axis": "contact",
+      "group": "telephone",
+      "n": 3782,
+      "n_positives": 183,
+      "metric": "roc_auc",
+      "observed": 0.6679,
+      "gap_to_aggregate": 0.1368,
+      "status": "pass",
+      "reason": null
+    },
+    {
+      "id": "slice.previously_contacted.never_contacted",
+      "kind": "slice",
+      "axis": "previously_contacted",
+      "group": "never_contacted",
+      "n": 9946,
+      "n_positives": 931,
+      "metric": "roc_auc",
+      "observed": 0.767,
+      "gap_to_aggregate": 0.0377,
+      "status": "pass",
+      "reason": null
+    },
+    {
+      "id": "slice.previously_contacted.contacted_before",
+      "kind": "slice",
+      "axis": "previously_contacted",
+      "group": "contacted_before",
+      "n": 351,
+      "n_positives": 229,
+      "metric": "roc_auc",
+      "observed": 0.6928,
+      "gap_to_aggregate": 0.1119,
+      "status": "pass",
+      "reason": null
+    }
+  ]
+}

@@ -1,0 +1,112 @@
+{
+  "n_rows": 10297,
+  "n_positives": 1160,
+  "slices": {
+    "age_band": {
+      "17-29": {
+        "n": 1373,
+        "n_positives": 212,
+        "roc_auc": 0.8226,
+        "f1": 0.5024,
+        "precision": 0.3777,
+        "recall": 0.75,
+        "selection_rate": 0.3066
+      },
+      "30-44": {
+        "n": 5721,
+        "n_positives": 571,
+        "roc_auc": 0.7742,
+        "f1": 0.4211,
+        "precision": 0.3405,
+        "recall": 0.5517,
+        "selection_rate": 0.1617
+      },
+      "45-59": {
+        "n": 2896,
+        "n_positives": 258,
+        "roc_auc": 0.7907,
+        "f1": 0.4492,
+        "precision": 0.356,
+        "recall": 0.6085,
+        "selection_rate": 0.1523
+      },
+      "60+": {
+        "n": 307,
+        "n_positives": 119,
+        "roc_auc": 0.7462,
+        "f1": 0.6287,
+        "precision": 0.464,
+        "recall": 0.9748,
+        "selection_rate": 0.8143
+      }
+    },
+    "contact": {
+      "cellular": {
+        "n": 6515,
+        "n_positives": 977,
+        "roc_auc": 0.8024,
+        "f1": 0.49,
+        "precision": 0.3758,
+        "recall": 0.7042,
+        "selection_rate": 0.281
+      },
+      "telephone": {
+        "n": 3782,
+        "n_positives": 183,
+        "roc_auc": 0.6679,
+        "f1": 0.3033,
+        "precision": 0.2864,
+        "recall": 0.3224,
+        "selection_rate": 0.0545
+      }
+    },
+    "previously_contacted": {
+      "never_contacted": {
+        "n": 9946,
+        "n_positives": 931,
+        "roc_auc": 0.767,
+        "f1": 0.3959,
+        "precision": 0.3072,
+        "recall": 0.5564,
+        "selection_rate": 0.1695
+      },
+      "contacted_before": {
+        "n": 351,
+        "n_positives": 229,
+        "roc_auc": 0.6928,
+        "f1": 0.7897,
+        "precision": 0.6524,
+        "recall": 1.0,
+        "selection_rate": 1.0
+      }
+    }
+  },
+  "fairness": {
+    "age_band": {
+      "selection_rate_gap": 0.662,
+      "tpr_gap": 0.4231,
+      "compared_groups": [
+        "17-29",
+        "30-44",
+        "45-59",
+        "60+"
+      ]
+    },
+    "contact": {
+      "selection_rate_gap": 0.2265,
+      "tpr_gap": 0.3818,
+      "compared_groups": [
+        "cellular",
+        "telephone"
+      ]
+    },
+    "previously_contacted": {
+      "selection_rate_gap": 0.8305,
+      "tpr_gap": 0.4436,
+      "compared_groups": [
+        "contacted_before",
+        "never_contacted"
+      ]
+    }
+  }
+}
