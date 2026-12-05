@@ -1,1 +1,13 @@
-{}
+{
+  "source": "models:/bank-marketing-classifier@staging",
+  "model_name": "bank-marketing-classifier",
+  "model_version": "1",
+  "run_id": "bc7422ac8c514da8bea75381b401c29c",
+  "metrics": {
+    "accuracy": 0.8346,
+    "f1": 0.4673,
+    "precision": 0.3667,
+    "recall": 0.644,
+    "roc_auc": 0.8047
+  }
+}

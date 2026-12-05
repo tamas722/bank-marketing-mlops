@@ -167,8 +167,8 @@ stages:
     deps:
     - path: metrics/baseline.json
       hash: md5
-      md5: 8a80554c91d9fca8acb82f023de02f11
-      size: 3
+      md5: 9721cab7de35e0a345fda5d42d5a262a
+      size: 307
     - path: metrics/metrics.json
       hash: md5
       md5: ec7818b85edf33a30ec1d6df892c0aa0
@@ -217,5 +217,5 @@ stages:
     outs:
     - path: reports/gate.json
       hash: md5
-      md5: fb79048f6f68e623292891ae3d92822b
-      size: 3533
+      md5: 8e0c712ea57cbd8fab3e96c9a3835119
+      size: 3519

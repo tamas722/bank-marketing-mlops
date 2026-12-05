@@ -3,11 +3,15 @@
   "criteria_version": "1.0.0",
   "primary_metric": "roc_auc",
   "summary": {
-    "passed": 11,
+    "passed": 12,
     "failed": 0,
-    "skipped": 1
+    "skipped": 0
   },
-  "deltas": {},
+  "deltas": {
+    "roc_auc": 0.0,
+    "f1": 0.0,
+    "recall": 0.0
+  },
   "checks": [
     {
       "id": "minimum.f1",
@@ -41,9 +45,11 @@
       "kind": "regression",
       "metric": "roc_auc",
       "observed": 0.8047,
-      "baseline": null,
-      "status": "skipped",
-      "reason": "no baseline recorded (metrics/baseline.json is absent or empty): run `make baseline-sync` once a model is registered"
+      "baseline": 0.8047,
+      "delta": 0.0,
+      "max_drop": 0.005,
+      "status": "pass",
+      "reason": null
     },
     {
       "id": "slice.age_band.17-29",
