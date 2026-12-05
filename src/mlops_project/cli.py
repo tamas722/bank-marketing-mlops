@@ -1,12 +1,17 @@
 """Command-line entry point.
 
+    uv run python src/main.py validate             # DVC stage 0: the data gate
     uv run python src/main.py prepare              # DVC stage 1
     uv run python src/main.py train                # DVC stage 2 (+ MLflow run)
-    uv run python src/main.py evaluate             # DVC stage 3
+    uv run python src/main.py evaluate             # DVC stage 3 (+ slices)
+    uv run python src/main.py gate                 # DVC stage 4: the model gate
+    uv run python src/main.py slices               # print the slice table
+    uv run python src/main.py baseline             # print the recorded champion
+    uv run python src/main.py baseline-sync        # rewrite it from the registry alias
     uv run python src/main.py verify-data          # what is on disk vs what the pointer says
     uv run python src/main.py runs-for-data [MD5]  # runs trained on a data version
-    uv run python src/main.py register             # register the last run's model
-    uv run python src/main.py promote              # point the alias at the newest version
+    uv run python src/main.py register             # register the last run's model (needs a GO)
+    uv run python src/main.py promote              # point the alias at the newest version (needs a GO)
     uv run python src/main.py trace                # walk the traceability chain
 """
 from __future__ import annotations
@@ -25,6 +30,12 @@ def _need_mlflow(settings: Settings) -> None:
 
     if not mlflow_available(settings):
         raise RuntimeError("MLflow is not reachable: start the services with `make up`.")
+
+
+def cmd_validate(settings: Settings, args) -> None:
+    from .validation import format_report
+
+    print(format_report(pipeline.validate(settings)))
 
 
 def cmd_prepare(settings: Settings, args) -> None:
@@ -46,6 +57,41 @@ def cmd_evaluate(settings: Settings, args) -> None:
     r = pipeline.evaluate(settings)
     print("evaluate:")
     print(json.dumps(r["metrics"], indent=2))
+
+
+def cmd_gate(settings: Settings, args) -> None:
+    from .gates import format_gate
+
+    try:
+        report = pipeline.gate(settings)
+    except pipeline.GateFailed:
+        print(format_gate(json.loads(settings.gate_report_path.read_text())))
+        raise
+    print(format_gate(report))
+
+
+def cmd_slices(settings: Settings, args) -> None:
+    from .evaluation import format_slices
+
+    if not settings.slices_path.exists():
+        raise FileNotFoundError("metrics/slices.json is missing: run `make repro`.")
+    print(format_slices(json.loads(settings.slices_path.read_text())))
+
+
+def cmd_baseline(settings: Settings, args) -> None:
+    from .baseline import format_baseline, read_baseline
+
+    print(format_baseline(read_baseline(settings.baseline_path)))
+
+
+def cmd_baseline_sync(settings: Settings, args) -> None:
+    from .baseline import baseline_from_registry, format_baseline, write_baseline
+
+    _need_mlflow(settings)
+    payload = baseline_from_registry(settings)
+    write_baseline(payload, settings.baseline_path)
+    print(format_baseline(payload))
+    print("Wrote metrics/baseline.json. Commit it: raising the bar is a decision, not a side effect.")
 
 
 def cmd_verify_data(settings: Settings, args) -> None:
@@ -85,6 +131,7 @@ def cmd_runs_for_data(settings: Settings, args) -> None:
 def cmd_register(settings: Settings, args) -> None:
     from .registry import register_run
 
+    pipeline.require_go(settings)
     _need_mlflow(settings)
     run_id = args.run_id or pipeline.read_run_id(settings)
     if not run_id:
@@ -96,6 +143,7 @@ def cmd_register(settings: Settings, args) -> None:
 def cmd_promote(settings: Settings, args) -> None:
     from .registry import latest_version, promote
 
+    pipeline.require_go(settings)
     _need_mlflow(settings)
     version = args.version or latest_version(settings).version
     promoted = promote(settings, str(version))
@@ -118,9 +166,14 @@ def cmd_trace(settings: Settings, args) -> None:
 
 
 COMMANDS = {
+    "validate": cmd_validate,
     "prepare": cmd_prepare,
     "train": cmd_train,
     "evaluate": cmd_evaluate,
+    "gate": cmd_gate,
+    "slices": cmd_slices,
+    "baseline": cmd_baseline,
+    "baseline-sync": cmd_baseline_sync,
     "verify-data": cmd_verify_data,
     "runs-for-data": cmd_runs_for_data,
     "register": cmd_register,

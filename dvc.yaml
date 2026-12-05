@@ -1,16 +1,32 @@
-# The training pipeline, declared as a graph: prepare -> train -> evaluate.
-# Each stage names what it runs (cmd), what it reads (deps, including the source
-# files), which params it uses, and what it writes (outs). `dvc repro` re-runs a
-# stage only when one of these changed.
+# The training pipeline with a gate at each end:
+#
+#   validate -> prepare -> train -> evaluate -> gate
+#
+# `prepare` depends on reports/validation.json, so data that breaks the contract never gets
+# past the entrance. `gate` writes reports/gate.json and exits non-zero on a NO-GO; `register`
+# and `promote` read that verdict and refuse without a GO.
+# `evaluate` and `gate` take different params blocks (evaluation / acceptance).
 
 stages:
+
+  validate:
+    cmd: uv run python src/main.py validate
+    deps:
+      - data/bank_marketing.csv
+      - src/mlops_project/schemas.py
+      - src/mlops_project/validation.py
+    outs:
+      - reports/validation.json:
+          cache: false
 
   prepare:
     cmd: uv run python src/main.py prepare
     deps:
       - data/bank_marketing.csv
+      - reports/validation.json      # THE DATA GATE: no passing verdict, no prepare
       - src/mlops_project/pipeline.py
       - src/mlops_project/data.py
+      - src/mlops_project/schemas.py
     params:
       - random_seed
       - data
@@ -43,6 +59,27 @@ stages:
       - data/processed/test.csv
       - src/mlops_project/pipeline.py
       - src/mlops_project/model.py
+      - src/mlops_project/evaluation.py
+    params:
+      - evaluation
     metrics:
       - metrics/metrics.json:
+          cache: false
+      - metrics/slices.json:
+          cache: false
+
+  gate:
+    cmd: uv run python src/main.py gate
+    deps:
+      - metrics/metrics.json
+      - metrics/slices.json
+      - metrics/baseline.json
+      - models/mlflow_run_id.json    # the verdict is tagged onto this run
+      - src/mlops_project/gates.py
+      - src/mlops_project/baseline.py
+      - src/mlops_project/pipeline.py
+    params:
+      - acceptance
+    outs:
+      - reports/gate.json:
           cache: false

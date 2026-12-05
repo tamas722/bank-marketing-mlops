@@ -9,3 +9,6 @@ __pycache__/
 
 # OS
 .DS_Store
+
+# Backups made by the gate demonstrations
+.gate-demo/

@@ -37,6 +37,14 @@ class Settings:
     models_dir: Path = Path("models")
     metrics_path: Path = Path("metrics/metrics.json")
     run_id_path: Path = Path("models/mlflow_run_id.json")
+    validation_report_path: Path = Path("reports/validation.json")
+    slices_path: Path = Path("metrics/slices.json")
+    baseline_path: Path = Path("metrics/baseline.json")
+    gate_report_path: Path = Path("reports/gate.json")
+
+    # ── From params.yaml: what we measure (evaluation) and when it passes (acceptance) ──
+    evaluation: dict = field(default_factory=dict)
+    acceptance: dict = field(default_factory=dict)
 
     # ── From .env: MLflow ────────────────────────────────────────────────────
     mlflow_tracking_uri: str = "http://127.0.0.1:5500"
@@ -82,6 +90,12 @@ def load_settings(project_root: Path | None = None) -> Settings:
         models_dir=base_path / "models",
         metrics_path=base_path / "metrics/metrics.json",
         run_id_path=base_path / "models/mlflow_run_id.json",
+        validation_report_path=base_path / "reports/validation.json",
+        slices_path=base_path / "metrics/slices.json",
+        baseline_path=base_path / "metrics/baseline.json",
+        gate_report_path=base_path / "reports/gate.json",
+        evaluation=params.get("evaluation") or {},
+        acceptance=params.get("acceptance") or {},
         mlflow_tracking_uri=os.getenv("MLFLOW_TRACKING_URI", "http://127.0.0.1:5500"),
         mlflow_experiment_name=os.getenv("MLFLOW_EXPERIMENT_NAME", "bank-marketing"),
         registered_model_name=os.getenv("MLFLOW_REGISTERED_MODEL_NAME", "bank-marketing-classifier"),

@@ -1,5 +1,6 @@
 .PHONY: up down down-v ps sync test dvc-init dvc-add dvc-push dvc-pull dvc-status \
-        verify-data repro dag metrics runs-for-data register promote trace
+        verify-data repro dag metrics runs-for-data register promote trace \
+        validate slices gate baseline baseline-sync data-gate-fail model-gate-fail gate-no-baseline
 
 # DVC reads the Silo keys from AWS_ACCESS_KEY_ID / AWS_SECRET_ACCESS_KEY, so every
 # dvc call gets them from .env here. No key is ever written into .dvc/config.
@@ -69,3 +70,69 @@ promote:
 	uv run python src/main.py promote
 trace:
 	uv run python src/main.py trace
+
+## ── HW2: the two gates ──────────────────────────────────────────────────────
+
+## Check the data against the ingestion contract / print the slice table / the verdict / the baseline
+validate:
+	uv run python src/main.py validate
+slices:
+	uv run python src/main.py slices
+gate:
+	uv run python src/main.py gate
+baseline:
+	uv run python src/main.py baseline
+
+## Rewrite metrics/baseline.json from the model behind the registry alias (needs `make up`)
+baseline-sync:
+	uv run python src/main.py baseline-sync
+
+## DATA GATE DEMO: plant an impossible age (250) in row 1, show `dvc repro` stopping at
+## `validate` with prepare never running, then restore the data and re-run.
+data-gate-fail:
+	@mkdir -p .gate-demo && cp $(DATA) .gate-demo/data.bak
+	@echo "--- processed data before (timestamps) ---"
+	@ls -l --time-style=+%H:%M:%S data/processed/
+	@echo
+	@echo "--- planting an impossible age (250) in row 1 ---"
+	@uv run python -c "import pandas as pd; f = pd.read_csv('$(DATA)'); f.loc[0, 'age'] = 250; f.to_csv('$(DATA)', index=False, lineterminator='\n')"
+	@echo
+	@echo "--- dvc repro: must STOP at validate ---"
+	-$(DVC) repro
+	@echo
+	@echo "--- processed data after: the same timestamps, prepare never ran ---"
+	@ls -l --time-style=+%H:%M:%S data/processed/
+	@echo
+	@echo "--- restoring the data and re-running ---"
+	@mv .gate-demo/data.bak $(DATA)
+	$(DVC) repro
+
+## MODEL GATE DEMO: make the model genuinely worse (C = 0.0001), show `dvc repro` stopping at
+## `gate`, `register` refusing, and models/model.pkl still existing; then restore C and re-run.
+model-gate-fail:
+	@mkdir -p .gate-demo && cp params.yaml .gate-demo/params.bak
+	@echo "--- setting train.C to 0.0001 (far too strong regularisation) ---"
+	@sed -i -E 's/^  C: [0-9.e-]+ /  C: 0.0001 /' params.yaml
+	@grep "  C:" params.yaml
+	@echo
+	@echo "--- dvc repro: must STOP at gate with a NO-GO ---"
+	-$(DVC) repro
+	@echo
+	@echo "--- register: must REFUSE ---"
+	-uv run python src/main.py register
+	@echo
+	@echo "--- the model artifact still exists (the gate does not delete it) ---"
+	@ls -l models/model.pkl
+	@echo
+	@echo "--- restoring train.C and re-running: must end in a GO ---"
+	@mv .gate-demo/params.bak params.yaml
+	$(DVC) repro
+
+## NO-BASELINE DEMO: with metrics/baseline.json absent, the regression check is SKIPPED, not passed.
+gate-no-baseline:
+	@mkdir -p .gate-demo && mv metrics/baseline.json .gate-demo/baseline.bak
+	-uv run python src/main.py gate
+	@mv .gate-demo/baseline.bak metrics/baseline.json
+	@echo
+	@echo "--- baseline restored; re-running so reports/gate.json is the committed verdict again ---"
+	$(DVC) repro

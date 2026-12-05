@@ -18,3 +18,57 @@ train:
   C: 1.0                  # inverse regularisation strength of LogisticRegression
   class_weight: balanced  # balanced | none
   max_iter: 1000
+
+# ── HW2: what we measure (evaluation) and when it is good enough (acceptance) ──
+# `evaluate` depends on `evaluation`, `gate` on `acceptance`: a threshold change re-runs only
+# the gate, a slice change re-runs evaluate and gate. Every number below is justified, against
+# a measured value, in docs/hw2.md.
+
+evaluation:
+  slices:
+    # Age is a sensitive attribute, and whom to call is an allocation decision.
+    # Bins are left-closed: [30, 45) is 30..44.
+    age_band:
+      column: age
+      kind: bins
+      bins: [17, 30, 45, 60, .inf]
+      labels: ["17-29", "30-44", "45-59", "60+"]
+    # Landline vs mobile: the bank decides which channel a list goes to.
+    contact:
+      column: contact
+      kind: category
+      labels: ["cellular", "telephone"]
+    # pdays = 999 means "never contacted before": new prospects vs returning clients.
+    previously_contacted:
+      column: pdays
+      kind: sentinel_flag
+      sentinel: 999
+      labels: ["never_contacted", "contacted_before"]
+
+acceptance:
+  # Logged on the MLflow run and written into reports/gate.json. Bump it on every threshold change.
+  criteria_version: "1.0.0"
+
+  # Absolute floors. A constant "no" predictor scores ROC-AUC 0.5, F1 0 and recall 0.
+  minimum:
+    roc_auc: 0.78
+    f1: 0.42
+    recall: 0.55
+
+  # Against the recorded champion (metrics/baseline.json). max_drop is a noise band, not a budget.
+  regression:
+    primary_metric: roc_auc
+    max_drop: 0.005
+    also_report: [f1, recall]
+
+  # Per-group checks on the threshold-free metric. Too-small groups are SKIPPED, not judged.
+  slice_rules:
+    metric: roc_auc
+    min_support: 100
+    min_positives: 30
+    min_value: 0.65
+    max_gap: 0.15
+
+  # Fairness gaps are measured for every slice and REPORTED in metrics/slices.json.
+  # No axis is gated: see docs/hw2.md (R8) for why.
+  fairness: {}
