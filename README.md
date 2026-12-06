@@ -6,14 +6,17 @@ Féléves projekt a **Mesterséges intelligencia rendszerek életciklusa** (BMEV
 egy ügyfél a hívás után lekötött-e betétet (`y` = `yes`/`no`, bináris osztályozás). A cél egy
 hívólista sorrendje, ezért a fő metrika a ROC-AUC. A hívás hosszát (`duration`) kidobom, mert csak
 a hívás után derül ki (szivárgás). Részletek: [`docs/proposal.md`](docs/proposal.md),
-[`docs/DATA_DICTIONARY.md`](docs/DATA_DICTIONARY.md), a HW1 bizonyítékai: [`docs/hw1.md`](docs/hw1.md).
+[`docs/DATA_DICTIONARY.md`](docs/DATA_DICTIONARY.md), a HW1 bizonyítékai: [`docs/hw1.md`](docs/hw1.md),
+a HW2-é (adatszerződés és értékelési kapu): [`docs/hw2.md`](docs/hw2.md).
 
 ## Mi fut benne
 
 | Rész | Mire jó |
 | --- | --- |
 | Docker Compose: Postgres + Silo + MLflow | kísérletkövetés és modellregiszter; a Silo az objektumtár az MLflow-nak és a DVC-nek |
-| DVC | az adat verziózása (a Gitben csak a mutató van), és a pipeline: `prepare → train → evaluate` |
+| DVC | az adat verziózása (a Gitben csak a mutató van), és a pipeline: `validate → prepare → train → evaluate → gate` |
+| Pandera | két adatszerződés: a beérkező fájlra (`validate`) és arra, amit a modell láthat (`prepare`) |
+| A gate | az `acceptance` blokk alapján GO / NO-GO; a `register` és a `promote` csak GO mellett fut |
 | `params.yaml` | minden, ami a modell eredményét befolyásolja (oszlopok, felosztás, `C`, `class_weight`) |
 | `.env` | csak bekötés: jelszavak, portok, címek (nincs a Gitben) |
 
@@ -52,7 +55,7 @@ cp .env.example .env        # és írd át a két change-me jelszót
 uv sync --all-groups        # a pontos csomagverziók az uv.lock-ból
 make up                     # Postgres + Silo + MLflow, megvárja, amíg egészségesek
 make dvc-pull               # letölti az adatot (és a pipeline kimeneteit) a Silóból
-make repro                  # lefuttatja a pipeline elavult szakaszait
+make repro                  # lefuttatja a pipeline elavult szakaszait, a végén GO kell
 make metrics                # a metrikák (metrics/metrics.json)
 uv run pytest -q            # a tesztek (az élő teszt Docker nélkül kimarad)
 ```
@@ -76,6 +79,11 @@ make dvc-push
 | `make runs-for-data` | az MLflow-futások, amelyek a mostani adatverzión tanultak |
 | `make register` / `make promote` | az utolsó futás modelljének regisztrálása / a `staging` alias ráállítása |
 | `make trace` | a lánc: alias → verzió → futás → git commit → adat md5 → Silo-cím |
+| `make validate` / `make slices` / `make gate` | az adatszerződés / a szelettábla / a kapu döntése |
+| `make baseline-sync` | a `metrics/baseline.json` frissítése a `staging` aliasú modellből (utána commitold) |
+| `make data-gate-fail` | bemutató: lehetetlen adat → a `dvc repro` megáll a `validate`-nél |
+| `make model-gate-fail` | bemutató: rossz modell → a `dvc repro` megáll a `gate`-nél, a `register` megtagadja |
+| `make gate-no-baseline` | bemutató: baseline nélkül a regresszió-ellenőrzés `skipped`, nem pass |
 
 Egy hiperparaméter kipróbálása: írd át a `params.yaml`-ban (például `train.C`), és `make repro`.
 A DVC csak az érintett szakaszokat futtatja újra, és minden tanítás egy új MLflow-futás lesz.
