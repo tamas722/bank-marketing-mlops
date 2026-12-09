@@ -13,6 +13,11 @@
     uv run python src/main.py register             # register the last run's model (needs a GO)
     uv run python src/main.py promote              # point the alias at the newest version (needs a GO)
     uv run python src/main.py trace                # walk the traceability chain
+    uv run python src/main.py flow [--pull --push --register --require-committed]   # manual flow run
+    uv run python src/main.py flow-scheduled       # the scheduled entry point, run now
+    uv run python src/main.py serve --cron "0 3 * * *"   # the deployment + the process that runs it
+    uv run python src/main.py versions             # registered versions and aliases
+    uv run python src/main.py flow-log             # the last flow-run records
 """
 from __future__ import annotations
 
@@ -165,6 +170,126 @@ def cmd_trace(settings: Settings, args) -> None:
     print(f"remote URI  : {c['dvc_url']}")
 
 
+def _need_prefect(settings: Settings) -> None:
+    """Refuse without a Prefect server: an unset or dead PREFECT_API_URL would make
+    Prefect start a temporary server and throw the run history away."""
+    import os
+    import urllib.error
+    import urllib.request
+
+    os.environ.setdefault("PREFECT_API_URL", settings.prefect_api_url)
+    try:
+        urllib.request.urlopen(settings.prefect_api_url.rstrip("/") + "/health", timeout=3)
+    except (urllib.error.URLError, OSError):
+        raise RuntimeError(
+            f"No Prefect server at {settings.prefect_api_url}: start the services with `make up`."
+        ) from None
+
+
+def cmd_flow(settings: Settings, args) -> None:
+    from .flows import training_flow
+
+    _need_prefect(settings)
+    outcome = training_flow(
+        pull=args.pull,
+        push=args.push,
+        register_model_version=args.register,
+        require_committed_params=args.require_committed,
+    )
+    print(f"\nflow finished: verdict {outcome.get('verdict')}")
+
+
+def cmd_flow_scheduled(settings: Settings, args) -> None:
+    from .flows import scheduled_flow
+
+    _need_prefect(settings)
+    outcome = scheduled_flow()
+    print(f"\nscheduled entry point finished: verdict {outcome.get('verdict')}")
+
+
+def cmd_serve(settings: Settings, args) -> None:
+    """Create (or update) the deployment with its cron schedule, and run the process that executes it.
+
+    `.serve()` both registers the deployment on the server and keeps this process
+    alive to run it. Stop the process and the schedule keeps creating runs that
+    nobody executes (they stay Scheduled, then Late).
+    """
+    from prefect.schedules import Cron
+
+    from .flows import scheduled_flow
+
+    _need_prefect(settings)
+    print(f"Deployment `bank-marketing-scheduled/{args.name}` on cron `{args.cron}` (Europe/Budapest).")
+    print(f"Prefect UI: {settings.prefect_api_url.removesuffix('/api')}. Ctrl-C stops the process.")
+    scheduled_flow.serve(name=args.name, schedules=[Cron(args.cron, timezone="Europe/Budapest")])
+
+
+def cmd_versions(settings: Settings, args) -> None:
+    from mlflow.tracking import MlflowClient
+
+    _need_mlflow(settings)
+    client = MlflowClient(settings.mlflow_tracking_uri)
+    name = settings.registered_model_name
+    versions = sorted(client.search_model_versions(f"name = '{name}'"), key=lambda v: int(v.version))
+    aliases = {}
+    try:
+        for alias, version in client.get_registered_model(name).aliases.items():
+            aliases.setdefault(str(version), []).append(alias)
+    except Exception:  # noqa: BLE001 - no registered model yet
+        pass
+    print(f"{name}: {len(versions)} version(s)")
+    for v in versions:
+        tags = ", ".join("@" + a for a in aliases.get(str(v.version), []))
+        print(f"  version {v.version:>3}  run {v.run_id}  {tags}")
+
+
+def cmd_history(settings: Settings, args) -> None:
+    """R7: count flow runs and task runs by state, list the tasks that retried, and the deployments."""
+    from collections import Counter
+
+    from prefect.client.orchestration import get_client
+
+    _need_prefect(settings)
+    with get_client(sync_client=True) as client:
+        flow_runs = client.read_flow_runs(limit=200)
+        task_runs = client.read_task_runs(limit=200)
+        deployments = client.read_deployments()
+
+    print(f"flow runs: {len(flow_runs)}  " + ", ".join(
+        f"{state}: {n}" for state, n in Counter(r.state_name for r in flow_runs).most_common()))
+    print(f"task runs: {len(task_runs)}  " + ", ".join(
+        f"{state}: {n}" for state, n in Counter(r.state_name for r in task_runs).most_common()))
+    print("\ntask runs that RETRIED (run_count > 1):")
+    retried = [r for r in task_runs if (r.run_count or 0) > 1]
+    for r in retried:
+        print(f"  {r.name:<24} attempts {r.run_count}  final state {r.state_name}  "
+              f"started {r.start_time.astimezone():%Y-%m-%d %H:%M:%S}")
+    if not retried:
+        print("  none yet: run `make retry-demo`")
+    print("\ndeployments:")
+    for d in deployments:
+        crons = [getattr(s.schedule, "cron", None) for s in (d.schedules or [])]
+        print(f"  {d.name}  (flow id {d.flow_id})  schedules: {crons or 'none'}")
+    print("\nscheduled flow runs (started by a deployment):")
+    scheduled = sorted((r for r in flow_runs if r.deployment_id),
+                       key=lambda r: r.start_time or r.expected_start_time, reverse=True)
+    for r in scheduled[:10]:
+        start = f"{r.start_time.astimezone():%Y-%m-%d %H:%M:%S}" if r.start_time else "not started"
+        print(f"  {r.name:<24} state {r.state_name:<10} start {start}")
+    if not scheduled:
+        print("  none yet: run `make serve CRON=\"*/2 * * * *\"` and wait for a run")
+
+
+def cmd_flow_log(settings: Settings, args) -> None:
+    path = settings.flow_log_path
+    if not path.exists():
+        print("no flow runs recorded yet (reports/flow_runs.log is absent)")
+        return
+    lines = path.read_text().splitlines()[-args.last:]
+    for line in lines:
+        print(line)
+
+
 COMMANDS = {
     "validate": cmd_validate,
     "prepare": cmd_prepare,
@@ -179,6 +304,12 @@ COMMANDS = {
     "register": cmd_register,
     "promote": cmd_promote,
     "trace": cmd_trace,
+    "flow": cmd_flow,
+    "flow-scheduled": cmd_flow_scheduled,
+    "serve": cmd_serve,
+    "versions": cmd_versions,
+    "flow-log": cmd_flow_log,
+    "history": cmd_history,
 }
 
 
@@ -188,6 +319,14 @@ def main() -> None:
     parser.add_argument("--md5", help="runs-for-data: the data md5 to look for")
     parser.add_argument("--run-id", help="register: the run to register (default: the last run)")
     parser.add_argument("--version", help="promote: the version to alias (default: the newest)")
+    parser.add_argument("--pull", action="store_true", help="flow: dvc pull the dataset first")
+    parser.add_argument("--push", action="store_true", help="flow: dvc push the results afterwards")
+    parser.add_argument("--register", action="store_true", help="flow: register the model if the gate says GO")
+    parser.add_argument("--require-committed", action="store_true",
+                        help="flow: refuse to train if params.yaml has uncommitted changes")
+    parser.add_argument("--cron", default="0 3 * * *", help="serve: the cron schedule")
+    parser.add_argument("--name", default="nightly-retrain", help="serve: the deployment name")
+    parser.add_argument("--last", type=int, default=5, help="flow-log: how many records to show")
     args = parser.parse_args()
 
     settings = load_settings()

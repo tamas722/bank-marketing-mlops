@@ -1,6 +1,8 @@
 .PHONY: up down down-v ps sync test dvc-init dvc-add dvc-push dvc-pull dvc-status \
         verify-data repro dag metrics runs-for-data register promote trace \
-        validate slices gate baseline baseline-sync data-gate-fail model-gate-fail gate-no-baseline
+        validate slices gate baseline baseline-sync data-gate-fail model-gate-fail gate-no-baseline \
+        data flow flow-register flow-scheduled serve versions flow-log prefect-ui \
+        flow-fail-demo flow-gate-demo retry-demo restore-outputs history
 
 # DVC reads the Silo keys from AWS_ACCESS_KEY_ID / AWS_SECRET_ACCESS_KEY, so every
 # dvc call gets them from .env here. No key is ever written into .dvc/config.
@@ -136,3 +138,99 @@ gate-no-baseline:
 	@echo
 	@echo "--- baseline restored; re-running so reports/gate.json is the committed verdict again ---"
 	$(DVC) repro
+
+## ── HW3: the Prefect flow ───────────────────────────────────────────────────
+
+## Fresh clone, empty Silo: download the public UCI archive, rebuild the CSV (same md5 as the
+## pointer), put it in the DVC cache and push it to Silo. `ZIP=path` uses a local archive.
+data:
+	uv run python scripts/fetch_data.py $(if $(ZIP),--zip "$(ZIP)",)
+	$(DVC) add $(DATA)
+	$(DVC) push $(DATA).dvc
+
+## A manual run: may use an uncommitted params.yaml (the record says so). Needs `make up`.
+flow:
+	uv run python src/main.py flow
+## The same, and register the model if (and only if) the gate says GO.
+flow-register:
+	uv run python src/main.py flow --register
+## Exactly what the schedule runs, started now: refuses an uncommitted params.yaml,
+## pulls the data first, pushes the results afterwards, never registers.
+flow-scheduled:
+	uv run python src/main.py flow-scheduled
+
+## Create the deployment with its cron schedule AND run the process that executes it.
+## Default: every night at 03:00. For the evidence run: make serve CRON="*/2 * * * *"
+serve:
+	uv run python src/main.py serve --cron "$(or $(CRON),0 3 * * *)"
+
+## R7: what the Prefect server has recorded (flow runs, task runs, retries, deployments)
+history:
+	uv run python src/main.py history
+
+## Registered versions and aliases / the last flow-run records / the Prefect UI address
+versions:
+	uv run python src/main.py versions
+flow-log:
+	uv run python src/main.py flow-log --last $(or $(LAST),5)
+prefect-ui:
+	@echo "http://127.0.0.1:$${PREFECT_PORT:-5520}"
+
+## R5 DEMO: a failure INSIDE the flow. Plants an impossible age, runs the flow (it fails at
+## run_pipeline, in DVC's validate stage), shows the record, then restores everything.
+flow-fail-demo:
+	@mkdir -p .gate-demo && cp $(DATA) .gate-demo/data.bak
+	@echo "--- planting an impossible age (250) in row 1 ---"
+	@uv run python -c "import pandas as pd; f = pd.read_csv('$(DATA)'); f.loc[0, 'age'] = 250; f.to_csv('$(DATA)', index=False, lineterminator='\n')"
+	@echo
+	@echo "--- the flow: must FAIL inside run_pipeline ---"
+	-uv run python src/main.py flow
+	@echo
+	@echo "--- the failure record (reports/flow_runs.log) ---"
+	@uv run python src/main.py flow-log --last 1
+	@echo
+	@echo "--- restoring: the data, the validation report, and the DVC pointer that"
+	@echo "    dvc repro rewrote for the changed data source ---"
+	@mv .gate-demo/data.bak $(DATA)
+	git restore --staged --worktree reports/validation.json $(DATA).dvc
+	$(DVC) status
+	git status --short
+
+## R6 DEMO: a worse model (uncommitted C = 0.0001) through the flow WITH --register.
+## The gate says NO-GO, the flow does not register: compare the version lists. Then restores.
+flow-gate-demo:
+	@mkdir -p .gate-demo && cp params.yaml .gate-demo/params.bak
+	@echo "--- registered versions BEFORE ---"
+	@uv run python src/main.py versions
+	@echo
+	@sed -i -E 's/^  C: [0-9.e-]+ /  C: 0.0001 /' params.yaml
+	@echo "--- train.C set to 0.0001 (uncommitted); flow with --register ---"
+	-uv run python src/main.py flow --register
+	@echo
+	@echo "--- registered versions AFTER (must be the same) ---"
+	@uv run python src/main.py versions
+	@echo
+	@uv run python src/main.py flow-log --last 1
+	@echo
+	@echo "--- restoring params.yaml and every file the run changed ---"
+	@mv .gate-demo/params.bak params.yaml
+	git restore --staged --worktree dvc.lock metrics/ reports/ models/mlflow_run_id.json
+	$(DVC) checkout
+	$(DVC) status
+	git status --short
+
+## After the R3 demonstration: put every file a run changed back to the last commit
+## (dvc.lock is STAGED by DVC's autostage, hence --staged) and restore the outputs.
+restore-outputs:
+	git restore --staged --worktree dvc.lock metrics/ reports/ models/mlflow_run_id.json
+	$(DVC) checkout
+	git status --short
+
+## R7 DEMO: a task that really retries. Stops Silo, restarts it 5 s later in the background,
+## and runs the flow with --push: push_data cannot reach Silo, backs off, and succeeds on a
+## later attempt. (--push, not --pull: `dvc pull` does not touch the network when the data
+## is already in the local cache, so it would never fail.)
+retry-demo:
+	docker compose stop s3
+	(sleep 5 && docker compose start s3 > /dev/null 2>&1) &
+	uv run python src/main.py flow --push

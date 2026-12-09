@@ -9,6 +9,7 @@ by hand: uv run python src/main.py validate | prepare | train | evaluate | gate
 from __future__ import annotations
 
 import json
+import os
 
 import joblib
 import pandas as pd
@@ -102,7 +103,9 @@ def train(settings: Settings) -> dict:
             )
             # Which code and which data: the two links of the traceability chain.
             mlflow.set_tags(
-                {"git_commit": git_commit(), "git_dirty": str(git_dirty()), **data_version_tags(settings)}
+                {"git_commit": git_commit(), "git_dirty": str(git_dirty()), **data_version_tags(settings),
+                 # the Prefect flow run that started this training, or "none" for `dvc repro` by hand
+                 "prefect_flow_run": os.getenv("MLOPS_PREFECT_FLOW_RUN", "none")}
             )
             mlflow.sklearn.log_model(model, name="model", input_example=x_train.head(3))
 

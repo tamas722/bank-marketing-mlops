@@ -57,6 +57,10 @@ class Settings:
     dvc_bucket: str = "dvc-storage"
     dvc_remote_path: str = "dvcstore"
 
+    # ── From .env: Prefect ───────────────────────────────────────────────────
+    prefect_api_url: str = "http://127.0.0.1:5520/api"
+    flow_log_path: Path = Path("reports/flow_runs.log")
+
     project_root: Path = field(default_factory=lambda: Path("."))
 
 
@@ -103,6 +107,8 @@ def load_settings(project_root: Path | None = None) -> Settings:
         model_owner=os.getenv("MLFLOW_MODEL_OWNER", "unknown"),
         dvc_bucket=os.getenv("DVC_BUCKET", "dvc-storage"),
         dvc_remote_path=os.getenv("DVC_REMOTE_PATH", "dvcstore"),
+        prefect_api_url=os.getenv("PREFECT_API_URL", "http://127.0.0.1:5520/api"),
+        flow_log_path=base_path / "reports/flow_runs.log",
         project_root=base_path,
     )
     _validate(settings)
