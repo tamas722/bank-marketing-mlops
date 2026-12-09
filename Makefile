@@ -226,11 +226,15 @@ restore-outputs:
 	$(DVC) checkout
 	git status --short
 
-## R7 DEMO: a task that really retries. Stops Silo, restarts it 5 s later in the background,
+## R7 DEMO: a task that really retries. Stops Silo, restarts it 8 s later in the background,
 ## and runs the flow with --push: push_data cannot reach Silo, backs off, and succeeds on a
 ## later attempt. (--push, not --pull: `dvc pull` does not touch the network when the data
 ## is already in the local cache, so it would never fail.)
+## AWS_MAX_ATTEMPTS=1 switches off the S3 client's OWN retries (botocore retries a refused
+## connection for ~14 s by itself). Without it a short outage is absorbed inside one
+## `dvc push` and the Prefect retry never shows: that is fine in production, but this demo
+## is about the outer layer, so the inner one is turned off here.
 retry-demo:
 	docker compose stop s3
-	(sleep 5 && docker compose start s3 > /dev/null 2>&1) &
-	uv run python src/main.py flow --push
+	(sleep 8 && docker compose start s3 > /dev/null 2>&1) &
+	AWS_MAX_ATTEMPTS=1 uv run python src/main.py flow --push
