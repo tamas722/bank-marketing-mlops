@@ -10,5 +10,17 @@ __pycache__/
 # OS
 .DS_Store
 
-# Backups made by the gate demonstrations
+# ── DVC machine-local state (DVC itself ignores the pipeline outputs) ──
+.dvc/cache/
+.dvc/tmp/
+.dvc/config.local
+# Backups made by the gate demonstrations (make data-gate-fail / model-gate-fail)
 .gate-demo/
+
+# ── HW3: Prefect local state and the flow-run record ──
+.prefect/
+prefect.db
+*.db-wal
+*.db-shm
+# One line per flow run (also failed ones); a local log, not a project file
+reports/flow_runs.log

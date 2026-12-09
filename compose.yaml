@@ -88,6 +88,8 @@ services:
       AWS_SECRET_ACCESS_KEY: ${S3_SECRET_KEY}
     command:
       - --backend-store-uri
+      # The driver is named explicitly (+psycopg2). SQLAlchemy 2.1 maps a bare
+      # postgresql:// to the newer psycopg (v3) driver, which this image lacks.
       - postgresql+psycopg2://${POSTGRES_USER}:${POSTGRES_PASSWORD}@postgres:5432/${POSTGRES_DB}
       - --artifacts-destination
       - s3://${MLFLOW_BUCKET}
@@ -112,6 +114,55 @@ services:
       timeout: 10s
       retries: 10
       start_period: 15s
+    restart: unless-stopped
+
+  # ── HW3: Prefect, the orchestrator ──────────────────────────────────────────
+  # Its state (flow runs, task runs, deployments, schedules) lives in a SECOND
+  # database inside the same Postgres container, so it survives a restart.
+
+  # One-shot job that creates Prefect's database if it is not there yet.
+  # Why not an initdb script: scripts in docker-entrypoint-initdb.d run ONLY on
+  # a brand-new volume, and this project's volume already holds HW1-HW2's MLflow
+  # history. This job works on an old volume too, and is safe to run every time.
+  postgres-create-prefect-db:
+    image: postgres:16.3
+    depends_on:
+      postgres:
+        condition: service_healthy
+    environment:
+      PGHOST: postgres
+      PGUSER: ${POSTGRES_USER}
+      PGPASSWORD: ${POSTGRES_PASSWORD}
+      PGDATABASE: ${POSTGRES_DB}
+      PREFECT_DB: ${PREFECT_DB:-prefectdb}
+    entrypoint: >
+      bash -c '
+      psql -tAc "SELECT 1 FROM pg_database WHERE datname = '"'"'$${PREFECT_DB}'"'"'" | grep -q 1
+      && echo "database $${PREFECT_DB} already exists"
+      || (psql -v ON_ERROR_STOP=1 -c "CREATE DATABASE $${PREFECT_DB}" && echo "created database $${PREFECT_DB}")
+      '
+    restart: "no"
+
+  prefect:
+    # Pinned to the SAME version as the client in pyproject.toml (prefect==3.8.2).
+    image: prefecthq/prefect:3.8.2-python3.12
+    depends_on:
+      postgres-create-prefect-db:
+        condition: service_completed_successfully
+    environment:
+      # The server's own database setting (not PREFECT_API_URL, which is the client's).
+      PREFECT_SERVER_DATABASE_CONNECTION_URL: >-
+        postgresql+asyncpg://${POSTGRES_USER}:${POSTGRES_PASSWORD}@postgres:5432/${PREFECT_DB:-prefectdb}
+      PREFECT_SERVER_API_HOST: 0.0.0.0
+    command: prefect server start --host 0.0.0.0 --port 4200
+    ports:
+      - "${PREFECT_PORT:-5520}:4200"
+    healthcheck:
+      test: ["CMD-SHELL", "python -c \"import urllib.request; urllib.request.urlopen('http://localhost:4200/api/health')\""]
+      interval: 10s
+      timeout: 5s
+      retries: 18
+      start_period: 30s
     restart: unless-stopped
 
 volumes:

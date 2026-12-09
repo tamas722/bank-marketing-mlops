@@ -20,6 +20,9 @@ dependencies = [
     "joblib>=1.4.0",
     "pyyaml>=6.0",
     "pandera[pandas]>=0.24",
+    "prefect==3.8.2",
+    "fastapi>=0.139,<0.150",
+    "sqlalchemy>=2.0,<2.1",
 ]
 
 [dependency-groups]
