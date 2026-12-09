@@ -341,8 +341,3 @@ lehetne erre a célra gyűjteni.
   küszöb dönti el, és azt senki nem ellenőrzi.
 - **Azokat a csoportokat, amelyekről nincs adat** (nem, nemzetiség), lásd az R8-at.
 
-## AI-használat
-
-A megoldáshoz AI-asszisztenst használtam, lépésenként. Minden parancsot magam futtattam, a
-kimeneteket ellenőriztem, és a döntéseket (a szerződések tartományai, a szeletek, a küszöbök és a
-fairness-döntés) meg tudom indokolni.
