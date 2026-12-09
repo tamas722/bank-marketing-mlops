@@ -10,7 +10,7 @@ validate -> prepare -> train -> evaluate -> gate
 
 Egy fontos dolgot előre leírok: **a küszöböket a modell eredményeinek ismeretében választottam.**
 Egy igazi projektben ez fordítva kéne legyen (először a feltételek, aztán a modell), de itt a
-modell már a HW1-ből megvolt. Ahol ez számít, ott külön jelzem.
+modell már a HW1-ből megvolt.
 
 ## R1 – A két Pandera-szerződés (`src/mlops_project/schemas.py`)
 
