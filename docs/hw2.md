@@ -315,6 +315,7 @@ mérek csoportonként, és a legnagyobb és legkisebb különbségét (`metrics/
 Ha a modell egy korcsoportnál rangsorolni sem tudna jól, azt a szeletszabály megfogja. A
 különbségeket minden futás kiírja, így ha nagyot változnak, látszik.
 
+
 **Akit szeretnék auditálni, de nem tudok:** a **nem** (és a nemzetiség) szerinti csoportokat. Az
 adatban ilyen oszlop nincs. Ahhoz, hogy auditálni lehessen, a banknak már az ügyfél
 felvételekor rögzítenie kellett volna (jogalappal, az ügyfél tájékoztatásával), és még a
@@ -323,6 +324,7 @@ korlátozott hozzáférésű táblában. Az UCI-nak kiadott változatból ráad�
 valószínűleg ki is maradt volna, ezért ezt csak a bankon belül lehetne megcsinálni. A
 nemzetiség vagy etnikai származás a GDPR szerint különleges adat, azt gyakorlatilag nem is
 lehetne erre a célra gyűjteni.
+
 
 ## Mit nem fog meg a kapu
 
