@@ -7,7 +7,8 @@ egy ügyfél a hívás után lekötött-e betétet (`y` = `yes`/`no`, bináris o
 hívólista sorrendje, ezért a fő metrika a ROC-AUC. A hívás hosszát (`duration`) kidobom, mert csak
 a hívás után derül ki (szivárgás). Részletek: [`docs/proposal.md`](docs/proposal.md),
 [`docs/DATA_DICTIONARY.md`](docs/DATA_DICTIONARY.md), a HW1 bizonyítékai: [`docs/hw1.md`](docs/hw1.md),
-a HW2-é (adatszerződés és értékelési kapu): [`docs/hw2.md`](docs/hw2.md).
+a HW2-é (adatszerződés és értékelési kapu): [`docs/hw2.md`](docs/hw2.md),
+a HW3-é (Prefect-orkesztráció): [`docs/hw3.md`](docs/hw3.md).
 
 ## Mi fut benne
 
@@ -17,6 +18,7 @@ a HW2-é (adatszerződés és értékelési kapu): [`docs/hw2.md`](docs/hw2.md).
 | DVC | az adat verziózása (a Gitben csak a mutató van), és a pipeline: `validate → prepare → train → evaluate → gate` |
 | Pandera | két adatszerződés: a beérkező fájlra (`validate`) és arra, amit a modell láthat (`prepare`) |
 | A gate | az `acceptance` blokk alapján GO / NO-GO; a `register` és a `promote` csak GO mellett fut |
+| Prefect | a pipeline flow-ként, újrapróbálással, ütemezéssel és futási rekorddal (`reports/flow_runs.log`) |
 | `params.yaml` | minden, ami a modell eredményét befolyásolja (oszlopok, felosztás, `C`, `class_weight`) |
 | `.env` | csak bekötés: jelszavak, portok, címek (nincs a Gitben) |
 
@@ -43,6 +45,7 @@ A laborok 55xx-es portjait használom, úgyhogy **egyszerre csak egy stack futha
 | Silo S3 API | `http://127.0.0.1:5510` |
 | Silo konzol | <http://127.0.0.1:5511> (belépés: `S3_ACCESS_KEY` / `S3_SECRET_KEY` a `.env`-ből) |
 | Postgres | `127.0.0.1:5532` |
+| Prefect UI | <http://127.0.0.1:5520> |
 
 ## Futtatás
 
@@ -53,8 +56,9 @@ git clone https://github.com/tamas722/bank-marketing-mlops.git
 cd bank-marketing-mlops
 cp .env.example .env        # és írd át a két change-me jelszót
 uv sync --all-groups        # a pontos csomagverziók az uv.lock-ból
-make up                     # Postgres + Silo + MLflow, megvárja, amíg egészségesek
+make up                     # Postgres + Silo + MLflow + Prefect, megvárja, amíg egészségesek
 make dvc-pull               # letölti az adatot (és a pipeline kimeneteit) a Silóból
+                            # (friss gépen, üres Silóval: make data — letölti az UCI-ról)
 make repro                  # lefuttatja a pipeline elavult szakaszait, a végén GO kell
 make metrics                # a metrikák (metrics/metrics.json)
 uv run pytest -q            # a tesztek (az élő teszt Docker nélkül kimarad)
@@ -84,6 +88,11 @@ make dvc-push
 | `make data-gate-fail` | bemutató: lehetetlen adat → a `dvc repro` megáll a `validate`-nél |
 | `make model-gate-fail` | bemutató: rossz modell → a `dvc repro` megáll a `gate`-nél, a `register` megtagadja |
 | `make gate-no-baseline` | bemutató: baseline nélkül a regresszió-ellenőrzés `skipped`, nem pass |
+| `make data` | friss gépen: az adat letöltése az UCI-ról, ellenőrzése és feltöltése a Silóba |
+| `make flow` / `make flow-scheduled` | kézi flow-futás / pontosan az, amit az ütemezés futtat |
+| `make serve` | a deployment cron-ütemezéssel és a folyamat, ami végrehajtja (`CRON="..."`) |
+| `make history` / `make flow-log` | a Prefect futásai, újrapróbálásai, deploymentjei / a futási rekordok |
+| `make flow-fail-demo` / `make flow-gate-demo` / `make retry-demo` | a HW3 bemutatói (lásd `docs/hw3.md`) |
 
 Egy hiperparaméter kipróbálása: írd át a `params.yaml`-ban (például `train.C`), és `make repro`.
 A DVC csak az érintett szakaszokat futtatja újra, és minden tanítás egy új MLflow-futás lesz.

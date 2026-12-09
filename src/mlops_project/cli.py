@@ -211,8 +211,10 @@ def cmd_serve(settings: Settings, args) -> None:
     """Create (or update) the deployment with its cron schedule, and run the process that executes it.
 
     `.serve()` both registers the deployment on the server and keeps this process
-    alive to run it. Stop the process and the schedule keeps creating runs that
-    nobody executes (they stay Scheduled, then Late).
+    alive to run it. Ctrl-C stops it gracefully, and Prefect then PAUSES the
+    deployment: no more runs are created, silently. If the process dies instead
+    (crash, kill -9, reboot), the schedule keeps creating runs that nobody
+    executes: they stay Scheduled, then Late. Running `make serve` again resumes it.
     """
     from prefect.schedules import Cron
 
@@ -269,7 +271,8 @@ def cmd_history(settings: Settings, args) -> None:
     print("\ndeployments:")
     for d in deployments:
         crons = [getattr(s.schedule, "cron", None) for s in (d.schedules or [])]
-        print(f"  {d.name}  (flow id {d.flow_id})  schedules: {crons or 'none'}")
+        state = "PAUSED" if d.paused else "active"
+        print(f"  {d.name}  {state}  schedules: {crons or 'none'}  (flow id {d.flow_id})")
     print("\nscheduled flow runs (started by a deployment):")
     scheduled = sorted((r for r in flow_runs if r.deployment_id),
                        key=lambda r: r.start_time or r.expected_start_time, reverse=True)
