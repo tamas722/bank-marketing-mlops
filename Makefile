@@ -3,7 +3,7 @@
         validate slices gate baseline baseline-sync data-gate-fail model-gate-fail gate-no-baseline \
         data flow flow-register flow-scheduled serve versions flow-log prefect-ui \
         flow-fail-demo flow-gate-demo retry-demo restore-outputs history \
-        serve-api predict-example predict-bad
+        serve-api predict-example predict-bad image run-image image-refusal-demo
 
 # DVC reads the Silo keys from AWS_ACCESS_KEY_ID / AWS_SECRET_ACCESS_KEY, so every
 # dvc call gets them from .env here. No key is ever written into .dvc/config.
@@ -257,3 +257,45 @@ predict-bad:
 	@uv run python -c "import json; from mlops_project.records import EXAMPLE_RECORD as r; print(json.dumps({**r, 'age': 250, 'job': 'astronaut'}))" \
 	  | curl -s -X POST -H 'Content-Type: application/json' --data-binary @- -w '\nHTTP %{http_code}\n' \
 	    http://127.0.0.1:$(or $(PORT),5540)/predict
+
+# ── HW4 R2: the serving image ────────────────────────────────────────────────
+
+IMAGE = bank-marketing-api:local
+
+## Build the serving image, but only for a model whose recorded gate verdict is GO.
+## `bake-info` checks that models/model.pkl is the model dvc.lock recorded (else STALE) and
+## reads the verdict from reports/gate.json.
+image:
+	@set -e; \
+	  eval "$$(uv run python src/main.py bake-info)"; \
+	  echo "model: version=$$MODEL_VERSION run=$$RUN_ID gate=$$GATE_VERDICT commit=$$GIT_COMMIT"; \
+	  test "$$GATE_VERDICT" = "GO" || { echo; \
+	    echo "REFUSING to build $(IMAGE): the recorded gate verdict is $$GATE_VERDICT."; \
+	    echo "  $$REASON"; \
+	    echo "An image is a release, and only a model with a GO verdict may be released."; \
+	    exit 1; }; \
+	  docker build -f serve.Dockerfile -t $(IMAGE) \
+	    --build-arg MODEL_VERSION="$$MODEL_VERSION" --build-arg RUN_ID="$$RUN_ID" \
+	    --build-arg GATE_VERDICT="$$GATE_VERDICT" --build-arg GIT_COMMIT="$$GIT_COMMIT" .
+	@docker image inspect $(IMAGE) --format '{{json .Config.Labels}}'
+
+## Run the image on its own, on port 5542 (Ctrl-C stops it).
+run-image:
+	docker run --rm -p $(or $(PORT),5542):8000 --name bank-marketing-api $(IMAGE)
+
+## R2 DEMO: train the model the gate refuses (C = 0.0001), and show that `make image` refuses
+## it. Then put everything back.
+image-refusal-demo:
+	@mkdir -p .gate-demo && cp params.yaml .gate-demo/params.bak
+	@sed -i -E 's/^  C: [0-9.e-]+ /  C: 0.0001 /' params.yaml
+	@echo "--- train.C = 0.0001 (uncommitted); dvc repro must end in a NO-GO ---"
+	-@$(DVC) repro 2>&1 | grep -E "Running stage|GO -|FAILED|below|fell|failed to reproduce" || true
+	@echo
+	@echo "--- make image: must REFUSE ---"
+	-@$(MAKE) --no-print-directory image
+	@echo
+	@echo "--- restoring params.yaml, the run's outputs and the GO model ---"
+	@mv .gate-demo/params.bak params.yaml
+	git restore --staged --worktree dvc.lock metrics/ reports/ models/mlflow_run_id.json
+	$(DVC) checkout
+	$(DVC) status

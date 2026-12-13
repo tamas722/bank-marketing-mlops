@@ -21,8 +21,8 @@ stages:
       size: 9354
     - path: src/mlops_project/schemas.py
       hash: md5
-      md5: bbb6b221c8d795b9f91a7b3f36f20899
-      size: 4727
+      md5: f1ce151adfd481840bf1d6b86f0ddf82
+      size: 5386
     params:
       params.yaml:
         data:
@@ -151,8 +151,8 @@ stages:
       size: 4912041
     - path: src/mlops_project/schemas.py
       hash: md5
-      md5: bbb6b221c8d795b9f91a7b3f36f20899
-      size: 4727
+      md5: f1ce151adfd481840bf1d6b86f0ddf82
+      size: 5386
     - path: src/mlops_project/validation.py
       hash: md5
       md5: 9d1b8a08b45f1e59c8359f279d194529

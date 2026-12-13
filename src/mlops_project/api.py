@@ -19,6 +19,9 @@ and its identity, from the first file that exists:
     2. models/baked.json                  (written by `make image` at build time)
     3. models/mlflow_run_id.json + reports/gate.json (the working tree, after `dvc repro`)
 
+`model_version` is the model file's md5 (`md5-<12 hex>`), the same fingerprint dvc.lock
+records, so a version can be traced back to the commit that produced it.
+
 Nothing is read from MLflow at runtime: the service must start with the stack down, and two
 identical pods must give the same answer to "which model are you".
 """
@@ -36,6 +39,7 @@ from fastapi import FastAPI, HTTPException
 from pydantic import BaseModel, ConfigDict, Field
 
 from .config import Settings, load_settings
+from .data import file_md5
 from .schemas import FEATURE_COLUMNS, SCHEMA_VERSION, PredictionInput
 from .validation import validate_frame
 
@@ -128,7 +132,8 @@ def read_provenance(path: Path, settings: Settings) -> dict[str, Any]:
         return {**_read_json(baked), "provenance_source": f"{baked} (baked into the image)"}
     return {
         "store_version": None,
-        "model_version": None,
+        # The model file's own fingerprint: the same md5 dvc.lock records for it.
+        "model_version": f"md5-{file_md5(path)[:12]}" if path.exists() else None,
         "run_id": _read_json(settings.run_id_path).get("run_id"),
         "gate_verdict": _read_json(settings.gate_report_path).get("verdict"),
         "provenance_source": "working tree (models/mlflow_run_id.json, reports/gate.json)",

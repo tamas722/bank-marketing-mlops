@@ -302,6 +302,13 @@ def cmd_serve_api(settings: Settings, args) -> None:
     uvicorn.run("mlops_project.api:app", host="127.0.0.1", port=port, log_level="info")
 
 
+def cmd_bake_info(settings: Settings, args) -> None:
+    """HW4 R2: the model's identity and gate verdict, as shell assignments for `make image`."""
+    from .rollout import model_record, shell_assignments
+
+    print(shell_assignments(model_record(settings)))
+
+
 COMMANDS = {
     "validate": cmd_validate,
     "prepare": cmd_prepare,
@@ -324,6 +331,7 @@ COMMANDS = {
     "history": cmd_history,
     # HW4
     "serve-api": cmd_serve_api,
+    "bake-info": cmd_bake_info,
 }
 
 

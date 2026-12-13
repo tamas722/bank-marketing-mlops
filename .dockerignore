@@ -1,0 +1,21 @@
+# What `docker build` must NOT send to the daemon. The Dockerfile copies only what it names,
+# but the whole build context is uploaded first: without this file that is the .venv (about
+# 1 GB) and the DVC cache (the data, twice).
+.venv/
+.dvc/cache/
+.dvc/tmp/
+.dvc/config.local
+data/
+model-store/
+mlruns/
+.prefect/
+.gate-demo/
+.kserve/
+.pytest_cache/
+__pycache__/
+*.pyc
+reports/flow_runs.log
+predictions/
+
+# Secrets never go into an image layer.
+.env
