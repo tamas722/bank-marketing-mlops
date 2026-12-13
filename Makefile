@@ -4,7 +4,9 @@
         data flow flow-register flow-scheduled serve versions flow-log prefect-ui \
         flow-fail-demo flow-gate-demo retry-demo restore-outputs history \
         serve-api predict-example predict-bad image run-image image-refusal-demo \
-        model-publish model-publish-variant store-list release-check smoke-local smoke
+        model-publish model-publish-variant store-list release-check smoke-local smoke \
+        kind-up kind-down kserve-install kserve-status isvc-deploy isvc-canary smoke-canary canary-shift \
+        isvc-status isvc-health split-measure rollback promote-canary _job
 
 # DVC reads the Silo keys from AWS_ACCESS_KEY_ID / AWS_SECRET_ACCESS_KEY, so every
 # dvc call gets them from .env here. No key is ever written into .dvc/config.
@@ -344,3 +346,139 @@ smoke-local:
 smoke:
 	uv run python src/main.py smoke --url $(or $(URL),http://127.0.0.1:5542) \
 	  $(if $(HOST),--host $(HOST),) $(if $(VERSION),--store-version $(VERSION),)
+
+# ── HW4 R5: the canary and the rollback on a local KServe cluster (as in Lab 10) ─────────
+# Stop the Compose stack first (`make down`): a 16 GB laptop cannot run both.
+
+CLUSTER   = bank-mlops
+ISVC      = bank-marketing
+ISVC_HOST = $(ISVC).default.example.com
+GATEWAY   = http://127.0.0.1:5550
+# Inside the cluster: the service, and the newest revision's own address (tag routing).
+ISVC_INTERNAL = http://$(ISVC)-predictor.default.svc.cluster.local
+ISVC_LATEST   = http://latest-$(ISVC)-predictor.default.svc.cluster.local
+RELEASE   = uv run --quiet python src/main.py release-value --key
+
+KSERVE_VERSION   = v0.20.0
+KSERVE_INSTALLER = kserve-knative-mode-full-install-with-manifests.sh
+KSERVE_SHA256    = 3316776068a5d52ef74ce0dfe152f690102ba226ac8e67e9bb6fe8ebcfa39ff2
+KSERVE_URL       = https://github.com/kserve/kserve/releases/download/$(KSERVE_VERSION)/$(KSERVE_INSTALLER)
+
+## Create the cluster; it mounts ./model-store into the node. Run from the project root.
+kind-up:
+	@mkdir -p model-store
+	kind create cluster --config k8s/kind-cluster.yaml
+	kubectl cluster-info --context kind-$(CLUSTER)
+
+kind-down:
+	kind delete cluster --name $(CLUSTER)
+
+## cert-manager, Istio, Knative and KServe (the Lab 10 installer, checked by its hash). ~5 min.
+##
+## ONE CHANGE to the installer, measured on 13 Dec 2026: it adds Istio's Helm repository at
+## istio-release.storage.googleapis.com, which now answers 403 Forbidden. Istio is moving off
+## Google Cloud (istio.io/latest/blog/2026/retirement-of-gcp: the bucket goes away for good on
+## 16 Dec 2026, after outage tests); the same charts are at blob.istio.io/istio-release/charts,
+## and the images at docker.io/istio. So the verified installer is copied with that one URL
+## swapped, and the Istio image hub is set explicitly.
+ISTIO_OLD_CHARTS = https://istio-release.storage.googleapis.com/charts
+ISTIO_NEW_CHARTS = https://blob.istio.io/istio-release/charts
+kserve-install: .kserve/$(KSERVE_INSTALLER)
+	@kubectl config use-context kind-$(CLUSTER) >/dev/null
+	sed 's|$(ISTIO_OLD_CHARTS)|$(ISTIO_NEW_CHARTS)|' .kserve/$(KSERVE_INSTALLER) > .kserve/installer-istio-blob.sh
+	@grep -c "$(ISTIO_NEW_CHARTS)" .kserve/installer-istio-blob.sh >/dev/null
+	NO_COLOR=1 ISTIOD_EXTRA_ARGS="--set global.hub=docker.io/istio" \
+	  ISTIO_GATEWAY_EXTRA_ARGS="--set global.hub=docker.io/istio" \
+	  bash .kserve/installer-istio-blob.sh
+	kubectl patch svc istio-ingressgateway -n istio-system \
+	  -p '{"spec":{"ports":[{"name":"http2","port":80,"nodePort":30080}]}}'
+	@$(MAKE) --no-print-directory kserve-status
+
+.kserve/$(KSERVE_INSTALLER):
+	@mkdir -p .kserve
+	curl -sSL -o $@ $(KSERVE_URL)
+	@echo "$(KSERVE_SHA256)  $@" | sha256sum -c - || { echo "Checksum mismatch: not running it."; rm -f $@; exit 1; }
+
+kserve-status:
+	@for ns in cert-manager istio-system knative-serving kserve; do \
+	  printf "  %-16s %s pod(s) running\n" "$$ns" "$$(kubectl get pods -n $$ns --no-headers 2>/dev/null | grep -c ' Running ')"; \
+	done
+
+## Step 1: load the image into kind, create the store volume, deploy v1.
+isvc-deploy:
+	kind load docker-image $(IMAGE) --name $(CLUSTER)
+	kubectl apply -f k8s/model-store.yaml
+	kubectl apply -f k8s/inferenceservice.yaml
+	kubectl wait --for=condition=Ready inferenceservice/$(ISVC) --timeout=300s
+	@$(MAKE) --no-print-directory isvc-status
+
+## Step 2a: the canary manifest at 0 %: v2 runs, gets no traffic yet.
+isvc-canary:
+	sed -e 's|canaryTrafficPercent: *[0-9]*|canaryTrafficPercent: 0|' k8s/inferenceservice-canary.yaml | kubectl apply -f -
+	kubectl wait --for=condition=Ready inferenceservice/$(ISVC) --timeout=300s
+	@$(MAKE) --no-print-directory isvc-status
+
+## Step 2b: the smoke test against the canary's OWN address, from inside the cluster.
+smoke-canary:
+	@$(MAKE) --no-print-directory _job JOB=smoke \
+	  ARGS="smoke --url $(ISVC_LATEST) --store-version $$($(RELEASE) model.candidate) --min-spread $$($(RELEASE) smoke.min_probability_spread)"
+
+## Step 2c: smoke-test the canary, and only if it PASSes give it release.yaml's canary.percent.
+canary-shift:
+	@$(MAKE) --no-print-directory smoke-canary || { echo; echo "  Stopped: the smoke test failed, the canary keeps 0 %."; exit 1; }
+	kubectl patch isvc $(ISVC) --type merge \
+	  -p "{\"spec\": {\"predictor\": {\"canaryTrafficPercent\": $$($(RELEASE) canary.percent)}}}"
+	@sleep 5
+	@$(MAKE) --no-print-directory isvc-status
+
+## Step 3: N requests (default 400) from a Job inside the cluster; count who answered.
+split-measure:
+	@$(MAKE) --no-print-directory _job JOB=split \
+	  ARGS="split-measure --url $(ISVC_INTERNAL) --requests $(or $(N),400) --declared $$($(RELEASE) canary.percent)"
+
+## Step 4: roll back (the canary gets 0 %), timed: from the patch until the cluster reports the
+## previous revision at 100 % again.
+rollback:
+	@start=$$(date +%s.%N); \
+	  kubectl patch isvc $(ISVC) --type merge -p '{"spec": {"predictor": {"canaryTrafficPercent": 0}}}'; \
+	  for _ in $$(seq 1 120); do \
+	    p=$$(kubectl get isvc $(ISVC) -o jsonpath='{.status.components.predictor.traffic[?(@.latestRevision==false)].percent}'); \
+	    test "$$p" = "100" && break; sleep 0.5; done; \
+	  end=$$(date +%s.%N); \
+	  echo "rollback: from the patch to 'previous revision 100 %' in $$(awk "BEGIN{printf \"%.1f\", $$end - $$start}") s"
+	@$(MAKE) --no-print-directory isvc-status
+
+## Promote instead: the canary takes 100 % (not part of the HW4 run, documented in docs/hw4.md).
+promote-canary:
+	kubectl patch isvc $(ISVC) --type json -p '[{"op": "remove", "path": "/spec/predictor/canaryTrafficPercent"}]'
+	@sleep 5
+	@$(MAKE) --no-print-directory isvc-status
+
+## The revisions, the pods and the traffic split.
+isvc-status:
+	@echo
+	@kubectl get isvc $(ISVC)
+	@echo
+	@kubectl get revision -l serving.knative.dev/service=$(ISVC)-predictor
+	@echo
+	@echo "traffic split:"
+	@kubectl get isvc $(ISVC) -o jsonpath='{range .status.components.predictor.traffic[*]}  {.revisionName} {.percent}%{"\t"}tag={.tag} latest={.latestRevision}{"\n"}{end}'
+
+## /health through the gateway, from the laptop.
+isvc-health:
+	@curl -s -H "Host: $(ISVC_HOST)" $(GATEWAY)/health; echo
+
+## Run a command as a Job in the cluster, print its log, and exit with its result.
+_job:
+	-@kubectl delete job hw4-$(JOB) --ignore-not-found >/dev/null 2>&1
+	@args=$$(printf '"%s", ' $(ARGS) | sed 's/, $$//'); \
+	  sed -e 's|__NAME__|hw4-$(JOB)|' -e "s|__ARGS__|$$args|" k8s/job.yaml | kubectl apply -f - >/dev/null
+	@ok=""; for _ in $$(seq 1 150); do \
+	  s=$$(kubectl get job hw4-$(JOB) -o jsonpath='{.status.succeeded}' 2>/dev/null); \
+	  f=$$(kubectl get job hw4-$(JOB) -o jsonpath='{.status.failed}' 2>/dev/null); \
+	  if [ -n "$$s" ]; then ok=yes; break; fi; \
+	  if [ -n "$$f" ]; then ok=no; break; fi; \
+	  sleep 2; done; \
+	  kubectl logs job/hw4-$(JOB) 2>/dev/null; \
+	  kubectl delete job hw4-$(JOB) --ignore-not-found >/dev/null; \
+	  test "$$ok" = "yes" || { echo; echo "  $(JOB) failed in the cluster."; exit 1; }

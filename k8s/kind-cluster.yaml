@@ -1,0 +1,20 @@
+# The local cluster for HW4 R5 (as in Lab 10), with two additions to a bare `kind create cluster`:
+#
+#   1. extraMounts: this project's ./model-store is mounted into the node at
+#      /var/lib/model-store. That folder is the model store KServe reads (k8s/model-store.yaml),
+#      so `make model-publish` on the laptop is visible to the cluster without a copy.
+#      The hostPath is relative: run `make kind-up` from the project root.
+#   2. extraPortMappings: the Istio ingress gateway's node port 30080 is published on the
+#      laptop as 127.0.0.1:5550, so the service is reachable without a port-forward.
+kind: Cluster
+apiVersion: kind.x-k8s.io/v1alpha4
+name: bank-mlops
+nodes:
+  - role: control-plane
+    extraMounts:
+      - hostPath: ./model-store
+        containerPath: /var/lib/model-store
+    extraPortMappings:
+      - containerPort: 30080
+        hostPort: 5550
+        protocol: TCP

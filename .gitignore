@@ -27,3 +27,4 @@ reports/flow_runs.log
 
 # HW4: the model store (the kind node mounts it)
 model-store/
+.kserve/

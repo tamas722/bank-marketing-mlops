@@ -352,7 +352,10 @@ def cmd_release_value(settings: Settings, args) -> None:
     print(value(load_release(settings.project_root / "release.yaml"), args.key))
 
 
-def _min_spread(settings: Settings) -> float:
+def _min_spread(settings: Settings, args=None) -> float:
+    """--min-spread if given (a Job in the cluster has no release.yaml), else release.yaml."""
+    if args is not None and getattr(args, "min_spread", None) is not None:
+        return float(args.min_spread)
     from .release import load_release, value
 
     return float(value(load_release(settings.project_root / "release.yaml"), "smoke.min_probability_spread"))
@@ -371,7 +374,7 @@ def cmd_smoke_local(settings: Settings, args) -> None:
     from .smoke import smoke_store_version
 
     version = args.store_version or "v1"
-    report = smoke_store_version(settings, version, min_spread=_min_spread(settings))
+    report = smoke_store_version(settings, version, min_spread=_min_spread(settings, args))
     _smoke_exit(report, f"model-store/{version} (in-process)")
 
 
@@ -381,8 +384,22 @@ def cmd_smoke(settings: Settings, args) -> None:
 
     if not args.url:
         raise ValueError("give the endpoint with --url (make smoke URL=...)")
-    report = smoke_endpoint(args.url, host=args.host, version=args.store_version, min_spread=_min_spread(settings))
+    report = smoke_endpoint(args.url, host=args.host, version=args.store_version, min_spread=_min_spread(settings, args))
     _smoke_exit(report, f"{args.url}" + (f" (Host: {args.host})" if args.host else ""))
+
+
+def cmd_split_measure(settings: Settings, args) -> None:
+    """HW4 R5: send N requests and count which store version and revision answered each."""
+    import httpx
+
+    from .traffic import format_split, measure_split
+
+    if not args.url:
+        raise ValueError("give the endpoint with --url")
+    headers = {"Host": args.host} if args.host else {}
+    with httpx.Client(base_url=args.url, headers=headers, timeout=10.0) as client:
+        summary = measure_split(client, args.requests)
+    print(format_split(summary, declared=args.declared))
 
 
 COMMANDS = {
@@ -414,6 +431,7 @@ COMMANDS = {
     "release-value": cmd_release_value,
     "smoke-local": cmd_smoke_local,
     "smoke": cmd_smoke,
+    "split-measure": cmd_split_measure,
 }
 
 
@@ -436,7 +454,10 @@ def main() -> None:
     parser.add_argument("--force", action="store_true", help="model-publish: publish even without a GO")
     parser.add_argument("--key", help="release-value: a dotted key of release.yaml, such as canary.percent")
     parser.add_argument("--url", help="smoke: the endpoint's base URL")
-    parser.add_argument("--host", help="smoke: the Host header (the KServe gateway routes on it)")
+    parser.add_argument("--host", help="smoke, split-measure: the Host header (the KServe gateway routes on it)")
+    parser.add_argument("--min-spread", type=float, help="smoke: override release.yaml smoke.min_probability_spread")
+    parser.add_argument("--requests", type=int, default=200, help="split-measure: how many requests")
+    parser.add_argument("--declared", type=int, help="split-measure: the canary percentage, to print next to the counts")
     args = parser.parse_args()
 
     settings = load_settings()

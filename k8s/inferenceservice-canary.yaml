@@ -1,0 +1,40 @@
+# The canary: inferenceservice.yaml with two changes, the model (v2) and canaryTrafficPercent.
+# `make isvc-canary` applies it at 0 %; `make canary-shift` sets release.yaml canary.percent.
+apiVersion: serving.kserve.io/v1beta1
+kind: InferenceService
+metadata:
+  name: bank-marketing
+  annotations:
+    # each revision gets its own address (latest-..., prev-...), so the canary can be
+    # smoke-tested at 0 % before it gets any traffic
+    serving.kserve.io/enable-tag-routing: "true"
+spec:
+  predictor:
+    canaryTrafficPercent: 10  # release.yaml canary.percent; 0 rolls back, removing it promotes
+    minReplicas: 1  # one pod stays up: no cold start in the middle of a measurement
+    containers:
+      - name: kserve-container  # KServe mounts the model only into a container with this name
+        image: bank-marketing-api:local
+        imagePullPolicy: IfNotPresent  # the image is loaded into kind, not pulled
+        ports:
+          - containerPort: 8000
+            protocol: TCP
+        env:
+          - name: STORAGE_URI  # copied to /mnt/models before the container starts
+            value: pvc://bank-marketing-models/v2
+          - name: MODEL_PATH
+            value: /mnt/models/model.pkl
+        readinessProbe:  # /health is 503 until the model is loaded
+          httpGet:
+            path: /health
+            port: 8000
+          initialDelaySeconds: 2
+          periodSeconds: 3
+          failureThreshold: 3
+        resources:
+          requests:
+            cpu: 100m
+            memory: 256Mi
+          limits:
+            cpu: "1"
+            memory: 1Gi

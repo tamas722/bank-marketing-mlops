@@ -59,7 +59,7 @@ def test_the_smoke_command_exits_non_zero_on_a_failure(store, monkeypatch):
 
     from mlops_project import cli
 
-    monkeypatch.setattr(cli, "_min_spread", lambda settings: 0.8)
+    monkeypatch.setattr(cli, "_min_spread", lambda settings, args=None: 0.8)
     with pytest.raises(SystemExit) as stopped:
         cli.cmd_smoke_local(store, SimpleNamespace(store_version="v3"))
     assert stopped.value.code == 1

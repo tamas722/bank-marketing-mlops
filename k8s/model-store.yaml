@@ -1,0 +1,35 @@
+# The model store, as the cluster sees it: the node's /var/lib/model-store, which is this
+# project's ./model-store (k8s/kind-cluster.yaml). KServe copies `pvc://bank-marketing-models/v1`
+# (a folder of it) into the pod's /mnt/models before the container starts.
+#
+# hostPath is a security problem in a real cluster (a pod reading the node's disk). Here the
+# node is a throwaway container on the laptop. A real deployment would use s3:// (the Silo
+# bucket from HW1) and a ServiceAccount with credentials: a URI change, not a redesign.
+apiVersion: v1
+kind: PersistentVolume
+metadata:
+  name: bank-marketing-models
+  labels:
+    store: bank-marketing-models
+spec:
+  capacity:
+    storage: 256Mi
+  accessModes:
+    - ReadOnlyMany
+  persistentVolumeReclaimPolicy: Retain  # deleting the claim never deletes the models
+  storageClassName: ""  # empty, not omitted: else kind provisions an EMPTY volume instead
+  hostPath:
+    path: /var/lib/model-store
+---
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: bank-marketing-models
+spec:
+  accessModes:
+    - ReadOnlyMany
+  storageClassName: ""
+  volumeName: bank-marketing-models
+  resources:
+    requests:
+      storage: 256Mi

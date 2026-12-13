@@ -1,0 +1,29 @@
+# A one-off command in the cluster, from the serving image (`make _job` fills in __NAME__ and
+# __ARGS__). The smoke test of the canary and the split count run here, so their requests take
+# the same route as real traffic, not a port-forward from the laptop.
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: __NAME__
+spec:
+  backoffLimit: 0  # no retries: a failed measurement is a result
+  ttlSecondsAfterFinished: 300
+  template:
+    metadata:
+      annotations:
+        sidecar.istio.io/inject: "false"  # no Istio sidecar in the measuring pod
+    spec:
+      restartPolicy: Never
+      containers:
+        - name: measure
+          image: bank-marketing-api:local
+          imagePullPolicy: IfNotPresent
+          command: [".venv/bin/python", "src/main.py"]
+          args: [__ARGS__]
+          resources:
+            requests:
+              cpu: 100m
+              memory: 128Mi
+            limits:
+              cpu: "1"
+              memory: 512Mi
