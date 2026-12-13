@@ -1,0 +1,22 @@
+# The availability SLO of the prediction service (HW4 R7). A file of its own, so changing a
+# target never retrains the model. tests/test_slo.py checks the arithmetic and that the alert's
+# job is the one Prometheus scrapes.
+
+service: bank-marketing-api
+route: /predict
+
+availability:
+  # SLI = good / valid, over the window.
+  #   valid = /predict requests whose status is not 4xx
+  #   good  = valid requests whose status is not 5xx
+  # A 422 is NOT a valid request: the caller sent a record the contract forbids, so it is
+  # neither our success nor our failure (model_contract_violations_total watches it instead).
+  good: 'sum(rate(http_requests_total{job="bank-marketing-api", route="/predict", status!~"[45].."}[30d]))'
+  valid: 'sum(rate(http_requests_total{job="bank-marketing-api", route="/predict", status!~"4.."}[30d]))'
+  target: 0.995
+  window_days: 30
+  # error budget = (1 - target) x window = 0.005 x 30 x 24 x 60 min = 216 minutes (3 h 36 min)
+  error_budget_minutes: 216
+
+# Not promised: correct answers (a fast, available service can be wrong), latency (release.yaml
+# has the p95 target for the rollout), and anything about the clients.

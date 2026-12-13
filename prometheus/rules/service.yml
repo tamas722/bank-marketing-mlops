@@ -1,0 +1,18 @@
+# The one alert (HW4 R7).
+groups:
+  - name: bank-marketing-api
+    rules:
+      # `up` is 0 when Prometheus cannot scrape the service. The SLO ratio cannot see a dead
+      # service: with no requests there are no errors, so 0 failed / 0 valid is not a breach.
+      - alert: ServiceDown
+        expr: up{job="bank-marketing-api"} == 0
+        for: 1m  # one failed scrape (5 s) is a blip, a minute of them is an outage
+        labels:
+          # PAGE, not a ticket: while it is down no call list can be scored, and the 99.5 %
+          # availability SLO allows 216 minutes a month, so a few hours unnoticed spends it all.
+          severity: page
+        annotations:
+          summary: "bank-marketing-api has not answered a scrape for a minute"
+          description: >-
+            Prometheus cannot reach {{ $labels.instance }}. Check `docker compose ps api` and
+            its logs; on KServe, `make isvc-status`.

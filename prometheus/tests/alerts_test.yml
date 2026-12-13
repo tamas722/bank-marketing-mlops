@@ -1,0 +1,26 @@
+# `make alerts-test`: promtool runs the real rule against synthetic series. No server, no clock.
+rule_files:
+  - ../rules/service.yml
+
+evaluation_interval: 15s
+
+tests:
+  - interval: 15s
+    input_series:
+      # up for 1 minute, then down for 2 minutes
+      - series: 'up{job="bank-marketing-api", instance="api:8000"}'
+        values: '1 1 1 1 0 0 0 0 0 0 0 0'
+    alert_rule_test:
+      - eval_time: 1m30s   # down for 30 s: pending, not firing
+        alertname: ServiceDown
+        exp_alerts: []
+      - eval_time: 2m30s   # down for 90 s: firing
+        alertname: ServiceDown
+        exp_alerts:
+          - exp_labels:
+              severity: page
+              job: bank-marketing-api
+              instance: api:8000
+            exp_annotations:
+              summary: "bank-marketing-api has not answered a scrape for a minute"
+              description: "Prometheus cannot reach api:8000. Check `docker compose ps api` and its logs; on KServe, `make isvc-status`."

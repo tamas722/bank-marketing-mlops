@@ -6,7 +6,8 @@
         serve-api predict-example predict-bad image run-image image-refusal-demo \
         model-publish model-publish-variant store-list release-check smoke-local smoke \
         kind-up kind-down kserve-install kserve-status isvc-deploy isvc-canary smoke-canary canary-shift \
-        isvc-status isvc-health split-measure rollback promote-canary _job
+        isvc-status isvc-health split-measure rollback promote-canary _job \
+        monitoring-up monitoring-down alerts-check alerts-test alert-demo prometheus-alerts
 
 # DVC reads the Silo keys from AWS_ACCESS_KEY_ID / AWS_SECRET_ACCESS_KEY, so every
 # dvc call gets them from .env here. No key is ever written into .dvc/config.
@@ -482,3 +483,45 @@ _job:
 	  kubectl logs job/hw4-$(JOB) 2>/dev/null; \
 	  kubectl delete job hw4-$(JOB) --ignore-not-found >/dev/null; \
 	  test "$$ok" = "yes" || { echo; echo "  $(JOB) failed in the cluster."; exit 1; }
+
+# ── HW4 R7: Prometheus, the SLO and the alert ────────────────────────────────
+# Stop the cluster first (docker stop bank-mlops-control-plane): not both on a 16 GB laptop.
+
+PROM_URL = http://127.0.0.1:$(or $(PROMETHEUS_PORT),5560)
+API_URL  = http://127.0.0.1:$(or $(API_PORT),5541)
+COMPOSE_MON = docker compose --profile monitoring
+
+## The prediction service (the GO image) and Prometheus, next to the HW1-3 stack.
+monitoring-up:
+	@mkdir -p predictions
+	$(COMPOSE_MON) up -d --wait api prometheus
+	@echo "  api        $(API_URL)/health   $(API_URL)/metrics"
+	@echo "  prometheus $(PROM_URL)/targets   $(PROM_URL)/alerts"
+
+monitoring-down:
+	$(COMPOSE_MON) stop api prometheus
+
+## promtool, from the Prometheus image: does the config load, and does the rule fire when it should?
+alerts-check:
+	$(COMPOSE_MON) run --rm --no-deps --entrypoint promtool prometheus check config /etc/prometheus/prometheus.yml
+alerts-test:
+	$(COMPOSE_MON) run --rm --no-deps --entrypoint promtool prometheus test rules /etc/prometheus/tests/alerts_test.yml
+
+## The alerts as Prometheus's API reports them.
+prometheus-alerts:
+	@curl -s $(PROM_URL)/api/v1/alerts | uv run python -m json.tool
+
+## R7 DEMO: stop the service, wait until ServiceDown FIRES, show it, start the service again.
+alert-demo:
+	@echo "--- scrape target before: ---"
+	@curl -s '$(PROM_URL)/api/v1/query?query=up%7Bjob%3D%22bank-marketing-api%22%7D' | uv run python -m json.tool | grep -E '"job"|"value"' -A2 | head -8
+	@echo "--- $$(date +%T) stopping the api container ---"
+	$(COMPOSE_MON) stop api
+	@for i in $$(seq 1 30); do \
+	  state=$$(curl -s $(PROM_URL)/api/v1/alerts | uv run python -c "import json,sys; a=[x for x in json.load(sys.stdin)['data']['alerts'] if x['labels']['alertname']=='ServiceDown']; print(a[0]['state'] if a else 'inactive')"); \
+	  echo "  $$(date +%T)  ServiceDown: $$state"; \
+	  test "$$state" = "firing" && break; sleep 10; done
+	@echo "--- the firing alert, from $(PROM_URL)/api/v1/alerts ---"
+	@$(MAKE) --no-print-directory prometheus-alerts
+	@echo "--- $$(date +%T) starting the api container again ---"
+	$(COMPOSE_MON) start api

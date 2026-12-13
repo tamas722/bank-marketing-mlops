@@ -165,6 +165,50 @@ services:
       start_period: 30s
     restart: unless-stopped
 
+  # ── HW4 R7: the prediction service and Prometheus ──────────────────────────
+  # Both only with the `monitoring` profile (`make monitoring-up`), so `make up` stays the
+  # HW1-3 stack and does not need the serving image. `make image` builds the image (and only
+  # after a GO), Compose just runs it.
+  api:
+    profiles: ["monitoring"]
+    image: bank-marketing-api:local
+    ports:
+      - "${API_PORT:-5541}:8000"
+    environment:
+      # HW4 R8: one JSON line per answered request. A bind mount, so the drift report on the
+      # laptop can read it; `:z` lets SELinux (Fedora) allow the container to write there.
+      PREDICTION_LOG: /app/predictions/predictions.jsonl
+    volumes:
+      - ./predictions:/app/predictions:z
+    healthcheck:
+      # the image has no curl or wget, but it has Python
+      test: ["CMD", ".venv/bin/python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8000/health')"]
+      interval: 10s
+      timeout: 5s
+      retries: 6
+      start_period: 10s
+    restart: unless-stopped
+
+  prometheus:
+    profiles: ["monitoring"]
+    image: prom/prometheus:v3.13.2
+    command:
+      - --config.file=/etc/prometheus/prometheus.yml
+      - --storage.tsdb.path=/prometheus
+      - --web.enable-lifecycle
+    ports:
+      - "${PROMETHEUS_PORT:-5560}:9090"
+    volumes:
+      - ./prometheus:/etc/prometheus:ro,z
+      - prometheus-data:/prometheus
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "-", "http://localhost:9090/-/healthy"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+    restart: unless-stopped
+
 volumes:
   postgres-data:
   s3-data:
+  prometheus-data:
