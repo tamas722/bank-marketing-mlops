@@ -3,7 +3,8 @@
         validate slices gate baseline baseline-sync data-gate-fail model-gate-fail gate-no-baseline \
         data flow flow-register flow-scheduled serve versions flow-log prefect-ui \
         flow-fail-demo flow-gate-demo retry-demo restore-outputs history \
-        serve-api predict-example predict-bad image run-image image-refusal-demo
+        serve-api predict-example predict-bad image run-image image-refusal-demo \
+        model-publish model-publish-variant store-list release-check
 
 # DVC reads the Silo keys from AWS_ACCESS_KEY_ID / AWS_SECRET_ACCESS_KEY, so every
 # dvc call gets them from .env here. No key is ever written into .dvc/config.
@@ -299,3 +300,36 @@ image-refusal-demo:
 	git restore --staged --worktree dvc.lock metrics/ reports/ models/mlflow_run_id.json
 	$(DVC) checkout
 	$(DVC) status
+
+# ── HW4 R3: the model store and the rollout plan ─────────────────────────────
+
+## Publish models/model.pkl as VERSION (default v1). Refuses unless the gate said GO for exactly
+## this file; FORCE=1 publishes anyway and the provenance says so.
+model-publish:
+	uv run python src/main.py model-publish --store-version $(or $(VERSION),v1) $(if $(FORCE),--force,)
+
+## Train with another C, publish the result as VERSION, then put everything back
+## (params.yaml, dvc.lock, the metrics and reports, and the committed model).
+##   make model-publish-variant VERSION=v2 C=0.5
+##   make model-publish-variant VERSION=v3 C=0.0001 FORCE=1     (the NO-GO model, on purpose)
+model-publish-variant:
+	@test -n "$(VERSION)" && test -n "$(C)" || { echo "usage: make model-publish-variant VERSION=v2 C=0.5 [FORCE=1]"; exit 2; }
+	@git diff --quiet HEAD -- params.yaml dvc.lock || { echo "params.yaml or dvc.lock has uncommitted changes: commit or restore them first."; exit 1; }
+	@mkdir -p .gate-demo && cp params.yaml .gate-demo/params.bak
+	@sed -i -E 's/^  C: [0-9.e-]+ /  C: $(C) /' params.yaml
+	@echo "--- train.C = $(C) (temporary); dvc repro ---"
+	-@$(DVC) repro 2>&1 | grep -E "Running stage|GO -|FAILED|below|fell|failed to reproduce" || true
+	@set +e; $(MAKE) --no-print-directory model-publish VERSION=$(VERSION) FORCE=$(FORCE); rc=$$?; \
+	  echo "--- restoring params.yaml, the run's outputs and the committed model ---"; \
+	  mv .gate-demo/params.bak params.yaml; \
+	  git restore --staged --worktree dvc.lock metrics/ reports/ models/mlflow_run_id.json; \
+	  $(DVC) checkout -q; \
+	  exit $$rc
+
+## The store's versions, with their gate verdicts.
+store-list:
+	@uv run python src/main.py store-list
+
+## Is release.yaml complete?
+release-check:
+	@uv run python src/main.py release-check

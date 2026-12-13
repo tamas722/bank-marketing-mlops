@@ -15,6 +15,8 @@ would vouch for a model the gate never evaluated.
 from __future__ import annotations
 
 import json
+import shutil
+from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
@@ -102,4 +104,136 @@ def shell_assignments(record: dict[str, Any]) -> str:
         default = "" if key == "reason" else "unknown"
         value = str(record.get(key) or default).replace("'", "")
         lines.append(f"{var}='{value}'")
+    return "\n".join(lines)
+
+
+# ── HW4 R3: the model store ──────────────────────────────────────────────────
+#
+#     model-store/            (gitignored; the kind node mounts it, KServe copies a version
+#       v1/ model.pkl            into the pod's /mnt/models when the pod starts)
+#           provenance.json   <- who this model is: run ID, gate verdict, params, metrics, data
+#       v2/ ...
+#
+# Publishing is a file copy, so it is one more way into production, next to `register` and
+# `make image`. It asks the same question first: model_record() must say GO.
+
+MODEL_FILE = "model.pkl"
+PROVENANCE_FILE = "provenance.json"
+
+
+class PublishRefused(Exception):
+    """The gate did not say GO for this model, and the publish was not forced."""
+
+
+def store_dir(settings: Settings) -> Path:
+    return settings.project_root / "model-store"
+
+
+def _registry_version(settings: Settings, run_id: str | None) -> str | None:
+    """The MLflow registry version made from this run, if the stack is up and there is one."""
+    from .tracking import mlflow_available
+
+    if not run_id or not mlflow_available(settings):
+        return None
+    try:
+        from mlflow.tracking import MlflowClient
+
+        client = MlflowClient(settings.mlflow_tracking_uri)
+        found = client.search_model_versions(
+            f"name='{settings.registered_model_name}' and run_id='{run_id}'"
+        )
+    except Exception:  # noqa: BLE001 - the registry is a nice-to-have here, not a requirement
+        return None
+    return str(found[0].version) if found else None
+
+
+def _data_md5(settings: Settings) -> str | None:
+    try:
+        from .dvc_meta import pointer_md5
+
+        return pointer_md5(settings.data_path)
+    except Exception:  # noqa: BLE001 - no pointer, no answer
+        return None
+
+
+def build_provenance(settings: Settings, version: str, record: dict[str, Any], forced: bool) -> dict[str, Any]:
+    return {
+        "store_version": version,
+        "model_version": record["model_version"],
+        "registry_version": _registry_version(settings, record.get("run_id")),
+        "run_id": record.get("run_id"),
+        "gate_verdict": record["gate_verdict"],
+        "criteria_version": record.get("criteria_version"),
+        "forced": forced,
+        "params": record.get("params"),
+        "metrics": _read_json(settings.metrics_path),
+        "data_md5": _data_md5(settings),
+        "git_commit": record.get("git_commit"),
+        "published_at": datetime.now(timezone.utc).isoformat(timespec="seconds"),
+        "source": f"model store {version}",
+    }
+
+
+def publish_version(settings: Settings, version: str, *, force: bool = False) -> Path:
+    """Copy models/model.pkl into model-store/<version>/ with its provenance.
+
+    Refuses (before writing anything) unless the gate said GO for exactly this file. `force`
+    publishes anyway, and the provenance records the real verdict and `forced: true`, so the
+    pod still reports it and the smoke test still fails it.
+    """
+    record = model_record(settings)
+    verdict = record["gate_verdict"]
+    if verdict != GO and not force:
+        raise PublishRefused(
+            f"REFUSING to publish {version}: the gate verdict for models/model.pkl is {verdict}.\n"
+            f"  {record.get('reason', '')}\n"
+            "  Only a GO model goes into the store. To publish it anyway (for example as the bad\n"
+            "  model a smoke test must fail), add FORCE=1."
+        )
+    if verdict == "MISSING":
+        raise PublishRefused(f"REFUSING to publish {version}: {record['reason']}")
+    target = store_dir(settings) / version
+    if target.exists():
+        shutil.rmtree(target)
+    target.mkdir(parents=True)
+    shutil.copy2(settings.models_dir / MODEL_FILE, target / MODEL_FILE)
+    provenance = build_provenance(settings, version, record, forced=verdict != GO)
+    (target / PROVENANCE_FILE).write_text(json.dumps(provenance, indent=2) + "\n")
+    return target
+
+
+def list_versions(settings: Settings) -> list[dict[str, Any]]:
+    root = store_dir(settings)
+    if not root.exists():
+        return []
+    rows = []
+    for path in sorted(p for p in root.iterdir() if p.is_dir()):
+        prov = _read_json(path / PROVENANCE_FILE)
+        rows.append(
+            {
+                "version": path.name,
+                "has_model": (path / MODEL_FILE).exists(),
+                "gate_verdict": prov.get("gate_verdict"),
+                "forced": prov.get("forced"),
+                "C": (prov.get("params") or {}).get("train.C"),
+                "roc_auc": (prov.get("metrics") or {}).get("roc_auc"),
+                "f1": (prov.get("metrics") or {}).get("f1"),
+                "model_version": prov.get("model_version"),
+                "run_id": prov.get("run_id"),
+            }
+        )
+    return rows
+
+
+def format_versions(rows: list[dict[str, Any]]) -> str:
+    if not rows:
+        return "  (the store is empty: make model-publish VERSION=v1)"
+    header = f"  {'version':8} {'gate':7} {'forced':6} {'C':>7} {'roc_auc':>7} {'f1':>7}  {'model':18} run"
+    lines = [header, "  " + "-" * (len(header) + 10)]
+    for r in rows:
+        lines.append(
+            f"  {r['version']:8} {str(r['gate_verdict']):7} {'yes' if r['forced'] else 'no':6} "
+            f"{str(r['C']):>7} {str(r['roc_auc']):>7} {str(r['f1']):>7}  "
+            f"{str(r['model_version']) if r['has_model'] else 'MISSING':18} {(r['run_id'] or '-')[:12]}"
+        )
     return "\n".join(lines)

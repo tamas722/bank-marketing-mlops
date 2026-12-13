@@ -1,0 +1,42 @@
+# Rollout plan for the bank-marketing model: what I hand to whoever runs the release.
+# The same keys as Lab 10's. Check it with `make release-check`.
+
+model:
+  candidate: v2   # train.C = 0.5: a little more regularisation, the same gate result (GO, 12/12)
+  replaces: v1    # train.C = 1.0: the model that serves now (the @staging version's settings)
+
+strategy: canary  # the local KServe platform cannot store and compare shadow answers
+
+canary:
+  # The share of requests v2 gets. 10 % of a quiet day is still enough to see a crash, a
+  # wrong version or a flood of 422s within minutes; it is NOT enough to compare the two
+  # models' accuracy (see docs/hw4.md, R5).
+  percent: 10
+
+smoke:
+  # How far apart the probabilities of the clearly-yes and the clearly-no client
+  # (src/mlops_project/smoke.py) must be. Both GO versions give about 0.9; a model that
+  # answers the same thing for everyone gives about 0.
+  min_probability_spread: 0.5
+
+load:
+  # Estimates. The bank made ~41 000 calls in 26 months, about 50 a day, from a call centre.
+  # The model scores a client before the call, so the load is one request per planned call,
+  # plus a morning batch when the day's call list is ranked: a few hundred requests at once.
+  expected_rps: 20      # the morning batch, at its busiest
+  max_p95_ms: 300       # the call list must be ready in seconds, not minutes
+  max_error_rate: 0.01  # 5xx answers only: a 422 is the caller's mistake, not ours
+
+promote:
+  when:
+    - the smoke test passed on v2's own address before v2 got any traffic
+    - 2 working days at canary.percent with the 5xx rate under max_error_rate on both versions
+    - v2's share of "yes" predictions within 3 points of v1's on the same days
+    - the p95 latency of v2 under max_p95_ms
+
+rollback:
+  when:
+    - any smoke check fails on v2
+    - v2's 5xx rate above max_error_rate for 5 minutes
+    - v2's share of "yes" predictions more than 5 points away from v1's over a day
+    - /health on v2 reports a store_version other than v2 or a gate_verdict other than GO

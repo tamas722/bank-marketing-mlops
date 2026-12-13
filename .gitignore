@@ -24,3 +24,6 @@ prefect.db
 *.db-shm
 # One line per flow run (also failed ones); a local log, not a project file
 reports/flow_runs.log
+
+# HW4: the model store (the kind node mounts it)
+model-store/

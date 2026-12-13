@@ -10,7 +10,14 @@ import yaml
 
 from mlops_project.config import load_settings
 from mlops_project.data import file_md5
-from mlops_project.rollout import model_record, shell_assignments
+from mlops_project.release import load_release, problems
+from mlops_project.rollout import (
+    PublishRefused,
+    list_versions,
+    model_record,
+    publish_version,
+    shell_assignments,
+)
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -65,3 +72,46 @@ def test_no_model_at_all(tmp_path):
 def test_the_shell_assignments_carry_the_verdict(tmp_path, verdict):
     text = shell_assignments(model_record(load_settings(_project(tmp_path, verdict=verdict))))
     assert f"GATE_VERDICT='{verdict}'" in text
+
+
+# ── R3: the model store ──────────────────────────────────────────────────────
+
+
+def test_publishing_a_go_model_writes_the_model_and_its_provenance(tmp_path):
+    settings = load_settings(_project(tmp_path))
+    target = publish_version(settings, "v1")
+    provenance = json.loads((target / "provenance.json").read_text())
+    assert (target / "model.pkl").read_bytes() == b"a model"
+    assert provenance["store_version"] == "v1"
+    assert provenance["gate_verdict"] == "GO"
+    assert provenance["run_id"] == "abc123"
+    assert provenance["forced"] is False
+
+
+def test_publishing_a_no_go_model_is_refused_before_anything_is_written(tmp_path):
+    settings = load_settings(_project(tmp_path, verdict="NO-GO"))
+    with pytest.raises(PublishRefused, match="REFUSING to publish v3"):
+        publish_version(settings, "v3")
+    assert not (tmp_path / "model-store" / "v3").exists()
+
+
+def test_a_stale_model_is_refused_too(tmp_path):
+    settings = load_settings(_project(tmp_path, lock_matches=False))
+    with pytest.raises(PublishRefused, match="STALE"):
+        publish_version(settings, "v2")
+
+
+def test_a_forced_publish_records_the_real_verdict(tmp_path):
+    """The bad model for the smoke test: in the store, but it still says NO-GO about itself."""
+    settings = load_settings(_project(tmp_path, verdict="NO-GO"))
+    target = publish_version(settings, "v3", force=True)
+    provenance = json.loads((target / "provenance.json").read_text())
+    assert provenance["gate_verdict"] == "NO-GO"
+    assert provenance["forced"] is True
+    assert [row["version"] for row in list_versions(settings)] == ["v3"]
+
+
+def test_the_rollout_plan_is_complete():
+    release = load_release(ROOT / "release.yaml")
+    assert problems(release) == []
+    assert release["model"]["candidate"] != release["model"]["replaces"]

@@ -309,6 +309,49 @@ def cmd_bake_info(settings: Settings, args) -> None:
     print(shell_assignments(model_record(settings)))
 
 
+def cmd_model_publish(settings: Settings, args) -> None:
+    """HW4 R3: copy models/model.pkl into model-store/<version>/, only if the gate said GO."""
+    from .rollout import PublishRefused, publish_version
+
+    version = args.store_version or "v1"
+    try:
+        target = publish_version(settings, version, force=args.force)
+    except PublishRefused as refused:
+        print(f"\n{refused}\n")
+        raise SystemExit(1) from None
+    provenance = json.loads((target / "provenance.json").read_text())
+    print(f"published {version} -> {target}")
+    print(json.dumps({k: provenance[k] for k in
+                      ("store_version", "model_version", "run_id", "gate_verdict", "forced", "params")}, indent=2))
+
+
+def cmd_store_list(settings: Settings, args) -> None:
+    """HW4 R3: the model store's versions and their gate verdicts."""
+    from .rollout import format_versions, list_versions
+
+    print(format_versions(list_versions(settings)))
+
+
+def cmd_release_check(settings: Settings, args) -> None:
+    """HW4 R3: is release.yaml complete?"""
+    from .release import load_release, problems
+
+    found = problems(load_release(settings.project_root / "release.yaml"))
+    if found:
+        print("release.yaml is not ready:")
+        for problem in found:
+            print(f"  - {problem}")
+        raise SystemExit(1)
+    print("release.yaml is complete.")
+
+
+def cmd_release_value(settings: Settings, args) -> None:
+    """One value of release.yaml, for the Makefile (for example canary.percent)."""
+    from .release import load_release, value
+
+    print(value(load_release(settings.project_root / "release.yaml"), args.key))
+
+
 COMMANDS = {
     "validate": cmd_validate,
     "prepare": cmd_prepare,
@@ -332,6 +375,10 @@ COMMANDS = {
     # HW4
     "serve-api": cmd_serve_api,
     "bake-info": cmd_bake_info,
+    "model-publish": cmd_model_publish,
+    "store-list": cmd_store_list,
+    "release-check": cmd_release_check,
+    "release-value": cmd_release_value,
 }
 
 
@@ -350,6 +397,9 @@ def main() -> None:
     parser.add_argument("--name", default="nightly-retrain", help="serve: the deployment name")
     parser.add_argument("--last", type=int, default=5, help="flow-log: how many records to show")
     parser.add_argument("--port", type=int, help="serve-api: the port (default 5540)")
+    parser.add_argument("--store-version", help="model-publish: the store version, such as v1")
+    parser.add_argument("--force", action="store_true", help="model-publish: publish even without a GO")
+    parser.add_argument("--key", help="release-value: a dotted key of release.yaml, such as canary.percent")
     args = parser.parse_args()
 
     settings = load_settings()
