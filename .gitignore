@@ -28,3 +28,6 @@ reports/flow_runs.log
 # HW4: the model store (the kind node mounts it)
 model-store/
 .kserve/
+
+# HW4 R8: the prediction log (client records)
+predictions/

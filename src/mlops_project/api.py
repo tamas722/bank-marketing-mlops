@@ -35,11 +35,13 @@ from typing import Any, Literal
 import joblib
 import pandas as pd
 import pandera.pandas as pa
-from fastapi import FastAPI, HTTPException
+from fastapi import FastAPI, HTTPException, Response
+from prometheus_client import CONTENT_TYPE_LATEST, CollectorRegistry, generate_latest
 from pydantic import BaseModel, ConfigDict, Field
 
 from .config import Settings, load_settings
 from .data import file_md5
+from .metrics import build_logger, build_metrics, check_label, make_middleware, set_model_info
 from .schemas import FEATURE_COLUMNS, SCHEMA_VERSION, PredictionInput
 from .validation import validate_frame
 
@@ -158,8 +160,32 @@ def validation_error(frame: pd.DataFrame) -> dict[str, Any]:
     }
 
 
-def create_app(settings: Settings | None = None) -> FastAPI:
+def append_prediction(log_path: Path, record: dict[str, Any], response: "PredictionResponse") -> None:
+    """One JSON line per answered request (HW4 R8 reads these as the drift report's current window).
+
+    Only when PREDICTION_LOG is set. The records are client data, so the file is gitignored.
+    """
+    from datetime import datetime, timezone
+
+    log_path.parent.mkdir(parents=True, exist_ok=True)
+    line = {
+        "time": datetime.now(timezone.utc).isoformat(timespec="seconds"),
+        **record,
+        "probability": response.probability,
+        "prediction": response.prediction,
+        "store_version": response.store_version,
+        "model_version": response.model_version,
+    }
+    with log_path.open("a") as handle:
+        handle.write(json.dumps(line) + "\n")
+
+
+def create_app(settings: Settings | None = None, registry: CollectorRegistry | None = None) -> FastAPI:
+    """The app. Each app gets its own metrics registry (tests and the in-process smoke test create
+    several apps in one process; the global registry would refuse the second set of metrics)."""
     settings = settings or load_settings()
+    registry = registry if registry is not None else CollectorRegistry()
+    prediction_log = Path(os.environ["PREDICTION_LOG"]) if os.getenv("PREDICTION_LOG") else None
     path = model_path(settings)
     provenance = read_provenance(path, settings)
     # Knative sets K_REVISION in every pod, so an answer can say which revision gave it.
@@ -175,6 +201,17 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     # Loaded once at startup. A missing model is not a crash: /health says 503 until it exists,
     # which is what a readiness probe needs.
     app.state.model = joblib.load(path) if path.exists() else None
+
+    # HW4 R6: metrics. The middleware is the outermost layer, so it also counts FastAPI's own
+    # 422s (a missing field) and any 500.
+    metrics = build_metrics(registry)
+    set_model_info(metrics, provenance)
+    app.state.metrics = metrics
+    app.middleware("http")(make_middleware(metrics, build_logger()))
+
+    @app.get("/metrics", include_in_schema=False)
+    def metrics_endpoint() -> Response:
+        return Response(generate_latest(registry), media_type=CONTENT_TYPE_LATEST)
 
     @app.get("/health", response_model=HealthResponse)
     def health() -> HealthResponse:
@@ -200,10 +237,15 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         try:
             frame = PredictionInput.validate(frame, lazy=True)
         except pa.errors.SchemaErrors:
-            raise HTTPException(status_code=422, detail=validation_error(frame)) from None
+            detail = validation_error(frame)
+            for key, count in detail["failures"].items():
+                metrics["violations"].labels(check=check_label(key)).inc(count)
+            raise HTTPException(status_code=422, detail=detail) from None
         probability = float(app.state.model.predict_proba(frame)[0, 1])
         prediction = int(probability >= THRESHOLD)
-        return PredictionResponse(
+        metrics["predictions"].labels(outcome="yes" if prediction else "no").inc()
+        metrics["score"].observe(probability)
+        response = PredictionResponse(
             prediction=prediction,
             label="yes" if prediction else "no",
             probability=round(probability, 4),
@@ -213,6 +255,9 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             revision=revision,
             schema_version=SCHEMA_VERSION,
         )
+        if prediction_log is not None:
+            append_prediction(prediction_log, request.model_dump(), response)
+        return response
 
     return app
 
