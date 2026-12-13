@@ -2,7 +2,8 @@
         verify-data repro dag metrics runs-for-data register promote trace \
         validate slices gate baseline baseline-sync data-gate-fail model-gate-fail gate-no-baseline \
         data flow flow-register flow-scheduled serve versions flow-log prefect-ui \
-        flow-fail-demo flow-gate-demo retry-demo restore-outputs history
+        flow-fail-demo flow-gate-demo retry-demo restore-outputs history \
+        serve-api predict-example predict-bad
 
 # DVC reads the Silo keys from AWS_ACCESS_KEY_ID / AWS_SECRET_ACCESS_KEY, so every
 # dvc call gets them from .env here. No key is ever written into .dvc/config.
@@ -238,3 +239,21 @@ retry-demo:
 	docker compose stop s3
 	(sleep 8 && docker compose start s3 > /dev/null 2>&1) &
 	AWS_MAX_ATTEMPTS=1 uv run python src/main.py flow --push
+
+# ── HW4: serving ─────────────────────────────────────────────────────────────
+
+## R1: the prediction service on this machine, on port 5540 (docs at /docs).
+serve-api:
+	uv run python src/main.py serve-api --port $(or $(PORT),5540)
+
+## Send the example record (the first row of the data) to a running service.
+predict-example:
+	@uv run python -c "import json; from mlops_project.records import EXAMPLE_RECORD as r; print(json.dumps(r))" \
+	  | curl -s -X POST -H 'Content-Type: application/json' --data-binary @- \
+	    http://127.0.0.1:$(or $(PORT),5540)/predict; echo
+
+## The same record with an impossible age and an unknown job: the answer is a 422 naming both checks.
+predict-bad:
+	@uv run python -c "import json; from mlops_project.records import EXAMPLE_RECORD as r; print(json.dumps({**r, 'age': 250, 'job': 'astronaut'}))" \
+	  | curl -s -X POST -H 'Content-Type: application/json' --data-binary @- -w '\nHTTP %{http_code}\n' \
+	    http://127.0.0.1:$(or $(PORT),5540)/predict

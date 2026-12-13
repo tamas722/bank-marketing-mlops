@@ -293,6 +293,15 @@ def cmd_flow_log(settings: Settings, args) -> None:
         print(line)
 
 
+def cmd_serve_api(settings: Settings, args) -> None:
+    """HW4 R1: run the prediction service on this machine (the model in models/, or MODEL_PATH)."""
+    import uvicorn
+
+    port = args.port or 5540
+    print(f"Serving on http://127.0.0.1:{port}  (docs at /docs, Ctrl-C stops it)")
+    uvicorn.run("mlops_project.api:app", host="127.0.0.1", port=port, log_level="info")
+
+
 COMMANDS = {
     "validate": cmd_validate,
     "prepare": cmd_prepare,
@@ -313,6 +322,8 @@ COMMANDS = {
     "versions": cmd_versions,
     "flow-log": cmd_flow_log,
     "history": cmd_history,
+    # HW4
+    "serve-api": cmd_serve_api,
 }
 
 
@@ -330,6 +341,7 @@ def main() -> None:
     parser.add_argument("--cron", default="0 3 * * *", help="serve: the cron schedule")
     parser.add_argument("--name", default="nightly-retrain", help="serve: the deployment name")
     parser.add_argument("--last", type=int, default=5, help="flow-log: how many records to show")
+    parser.add_argument("--port", type=int, help="serve-api: the port (default 5540)")
     args = parser.parse_args()
 
     settings = load_settings()

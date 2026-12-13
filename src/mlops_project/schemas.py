@@ -102,3 +102,20 @@ class ModelInput(_ClientAndCampaign):
         coerce = True
 
 
+
+
+class PredictionInput(_ClientAndCampaign):
+    """What one prediction request may contain: the model's 19 features, no `duration`, no `y`.
+
+    It inherits the rules of `_ClientAndCampaign`, so training and serving check a record with
+    the same object: a rule changed for training is changed for serving too.
+    """
+
+    class Config:
+        name = "PredictionInput"
+        strict = True  # a missing feature, or an extra one such as `duration`, fails
+        coerce = True
+
+
+# The model's input columns, in the order it was fitted with (the CSV order without `duration`).
+FEATURE_COLUMNS: tuple[str, ...] = tuple(PredictionInput.to_schema().columns)

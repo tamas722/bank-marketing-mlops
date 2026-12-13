@@ -23,6 +23,7 @@ dependencies = [
     "prefect==3.8.2",
     "fastapi>=0.139,<0.150",
     "sqlalchemy>=2.0,<2.1",
+    "uvicorn>=0.30",
 ]
 
 [dependency-groups]
