@@ -7,7 +7,8 @@
         model-publish model-publish-variant store-list release-check smoke-local smoke \
         kind-up kind-down kserve-install kserve-status isvc-deploy isvc-canary smoke-canary canary-shift \
         isvc-status isvc-health split-measure rollback promote-canary _job \
-        monitoring-up monitoring-down alerts-check alerts-test alert-demo prometheus-alerts
+        monitoring-up monitoring-down alerts-check alerts-test alert-demo prometheus-alerts \
+        replay-batch drift-report
 
 # DVC reads the Silo keys from AWS_ACCESS_KEY_ID / AWS_SECRET_ACCESS_KEY, so every
 # dvc call gets them from .env here. No key is ever written into .dvc/config.
@@ -525,3 +526,17 @@ alert-demo:
 	@$(MAKE) --no-print-directory prometheus-alerts
 	@echo "--- $$(date +%T) starting the api container again ---"
 	$(COMPOSE_MON) start api
+
+# ── HW4 R8: the drift report ─────────────────────────────────────────────────
+
+# The data is in time order, so the rows from here on are the latest months (Mar-Nov 2010).
+SINCE_ROW ?= 37000
+
+## Send the held-out rows from SINCE_ROW on through the running service (make monitoring-up);
+## the api container logs each answer to predictions/predictions.jsonl.
+replay-batch:
+	uv run python src/main.py replay-batch --url $(API_URL) --since-row $(SINCE_ROW)
+
+## Evidently PSI per feature: training data (by its DVC md5) vs the prediction log.
+drift-report:
+	uv run --group drift python src/main.py drift-report --since-row $(SINCE_ROW)

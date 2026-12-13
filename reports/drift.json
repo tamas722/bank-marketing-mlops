@@ -1,0 +1,125 @@
+{
+  "verdict": "DRIFT",
+  "method": "psi",
+  "threshold": 0.2,
+  "reference": {
+    "path": "data/processed/train.csv",
+    "dataset": "data/bank_marketing.csv",
+    "dataset_md5": "43806afbb4c9ffcfe2adffe86f0292d7",
+    "rows": 30891,
+    "rows_dropped_by_contract": 0,
+    "rows_used": 30891
+  },
+  "current": {
+    "path": "predictions/predictions.jsonl",
+    "rows": 1026,
+    "rows_dropped_by_contract": 0,
+    "store_versions": [
+      "baked"
+    ],
+    "first": "2026-12-13T13:59:25+00:00",
+    "last": "2026-12-13T13:59:45+00:00",
+    "share_predicted_yes": 0.999,
+    "rows_used": 1026
+  },
+  "drifted": [
+    "age",
+    "job",
+    "default",
+    "contact",
+    "month",
+    "pdays",
+    "previous",
+    "poutcome",
+    "emp_var_rate",
+    "cons_price_idx",
+    "cons_conf_idx",
+    "euribor3m",
+    "nr_employed"
+  ],
+  "share_drifted": 0.684,
+  "features": {
+    "euribor3m": {
+      "psi": 9.3561,
+      "drifted": true
+    },
+    "nr_employed": {
+      "psi": 8.762,
+      "drifted": true
+    },
+    "cons_conf_idx": {
+      "psi": 8.7543,
+      "drifted": true
+    },
+    "emp_var_rate": {
+      "psi": 8.0203,
+      "drifted": true
+    },
+    "cons_price_idx": {
+      "psi": 4.0411,
+      "drifted": true
+    },
+    "month": {
+      "psi": 1.4722,
+      "drifted": true
+    },
+    "previous": {
+      "psi": 0.7106,
+      "drifted": true
+    },
+    "poutcome": {
+      "psi": 0.7101,
+      "drifted": true
+    },
+    "job": {
+      "psi": 0.5347,
+      "drifted": true
+    },
+    "age": {
+      "psi": 0.5053,
+      "drifted": true
+    },
+    "pdays": {
+      "psi": 0.4853,
+      "drifted": true
+    },
+    "default": {
+      "psi": 0.47,
+      "drifted": true
+    },
+    "contact": {
+      "psi": 0.2849,
+      "drifted": true
+    },
+    "education": {
+      "psi": 0.1251,
+      "drifted": false
+    },
+    "campaign": {
+      "psi": 0.1098,
+      "drifted": false
+    },
+    "marital": {
+      "psi": 0.0257,
+      "drifted": false
+    },
+    "day_of_week": {
+      "psi": 0.0117,
+      "drifted": false
+    },
+    "loan": {
+      "psi": 0.0016,
+      "drifted": false
+    },
+    "housing": {
+      "psi": 0.0002,
+      "drifted": false
+    }
+  },
+  "labelled_quality": {
+    "rows": 1026,
+    "share_actual_yes": 0.4717,
+    "share_predicted_yes": 0.999,
+    "roc_auc": 0.6908
+  }
+}

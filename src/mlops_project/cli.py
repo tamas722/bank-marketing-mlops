@@ -402,6 +402,42 @@ def cmd_split_measure(settings: Settings, args) -> None:
     print(format_split(summary, declared=args.declared))
 
 
+def cmd_replay_batch(settings: Settings, args) -> None:
+    """HW4 R8: send the latest held-out rows through the running service (it logs each answer)."""
+    import httpx
+
+    from .drift import latest_held_out, replay
+
+    rows = latest_held_out(settings, args.since_row)
+    url = args.url or "http://127.0.0.1:5541"
+    print(f"sending {len(rows)} held-out rows (data rows {rows.index.min()}..{rows.index.max()}, "
+          f"the latest months; the model never trained on them) to {url}/predict ...")
+    with httpx.Client(base_url=url, timeout=10.0) as client:
+        statuses = replay(client, rows)
+    print(f"statuses: {statuses}")
+
+
+def cmd_drift_report(settings: Settings, args) -> None:
+    """HW4 R8: Evidently PSI per feature, training data vs the prediction log."""
+    from pathlib import Path
+
+    from .drift import REPORT_HTML, REPORT_JSON, drift_report, format_report, labelled_quality, latest_held_out, write_json
+
+    log = Path(args.log or "predictions/predictions.jsonl")
+    report = drift_report(settings, log, settings.project_root / REPORT_HTML)
+    if args.since_row is not None:
+        # Historical data, so the labels of the replayed rows are known. In production they
+        # arrive weeks later (did the client subscribe?), so this line would not exist.
+        report["labelled_quality"] = labelled_quality(settings, latest_held_out(settings, args.since_row))
+    write_json(report, settings.project_root / REPORT_JSON)
+    print(format_report(report))
+    if "labelled_quality" in report:
+        q = report["labelled_quality"]
+        print(f"labels (historical data only): {q['rows']} rows, actual yes {q['share_actual_yes']}, "
+              f"predicted yes {q['share_predicted_yes']}, ROC-AUC {q['roc_auc']} (test split overall: see metrics/metrics.json)")
+    print(f"written: {REPORT_JSON} and {REPORT_HTML}")
+
+
 COMMANDS = {
     "validate": cmd_validate,
     "prepare": cmd_prepare,
@@ -432,6 +468,8 @@ COMMANDS = {
     "smoke-local": cmd_smoke_local,
     "smoke": cmd_smoke,
     "split-measure": cmd_split_measure,
+    "replay-batch": cmd_replay_batch,
+    "drift-report": cmd_drift_report,
 }
 
 
@@ -458,6 +496,8 @@ def main() -> None:
     parser.add_argument("--min-spread", type=float, help="smoke: override release.yaml smoke.min_probability_spread")
     parser.add_argument("--requests", type=int, default=200, help="split-measure: how many requests")
     parser.add_argument("--declared", type=int, help="split-measure: the canary percentage, to print next to the counts")
+    parser.add_argument("--since-row", type=int, help="replay-batch, drift-report: the first data row of the held-out window")
+    parser.add_argument("--log", help="drift-report: the prediction log (default predictions/predictions.jsonl)")
     args = parser.parse_args()
 
     settings = load_settings()

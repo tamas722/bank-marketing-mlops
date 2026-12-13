@@ -28,6 +28,9 @@ dependencies = [
 ]
 
 [dependency-groups]
+drift = [
+    "evidently==0.7.21",
+]
 test = [
     "pytest>=8.0.0",
 ]

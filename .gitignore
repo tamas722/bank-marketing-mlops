@@ -31,3 +31,5 @@ model-store/
 
 # HW4 R8: the prediction log (client records)
 predictions/
+# the HTML drift report (large, with samples of the data); reports/drift.json is the evidence
+reports/drift.html
