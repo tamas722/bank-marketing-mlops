@@ -4,7 +4,7 @@
         data flow flow-register flow-scheduled serve versions flow-log prefect-ui \
         flow-fail-demo flow-gate-demo retry-demo restore-outputs history \
         serve-api predict-example predict-bad image run-image image-refusal-demo \
-        model-publish model-publish-variant store-list release-check
+        model-publish model-publish-variant store-list release-check smoke-local smoke
 
 # DVC reads the Silo keys from AWS_ACCESS_KEY_ID / AWS_SECRET_ACCESS_KEY, so every
 # dvc call gets them from .env here. No key is ever written into .dvc/config.
@@ -333,3 +333,14 @@ store-list:
 ## Is release.yaml complete?
 release-check:
 	@uv run python src/main.py release-check
+
+# ── HW4 R4: the smoke test ───────────────────────────────────────────────────
+
+## In-process, against a store version: make smoke-local VERSION=v1 (exits 1 on FAIL)
+smoke-local:
+	uv run python src/main.py smoke-local --store-version $(or $(VERSION),v1)
+
+## Against a deployed endpoint: make smoke URL=http://127.0.0.1:5550 HOST=<host header> VERSION=v2
+smoke:
+	uv run python src/main.py smoke --url $(or $(URL),http://127.0.0.1:5542) \
+	  $(if $(HOST),--host $(HOST),) $(if $(VERSION),--store-version $(VERSION),)

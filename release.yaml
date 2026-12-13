@@ -14,10 +14,12 @@ canary:
   percent: 10
 
 smoke:
-  # How far apart the probabilities of the clearly-yes and the clearly-no client
-  # (src/mlops_project/smoke.py) must be. Both GO versions give about 0.9; a model that
-  # answers the same thing for everyone gives about 0.
-  min_probability_spread: 0.5
+  # p(clearly-yes client) - p(clearly-no client), the two ends of the data (see
+  # src/mlops_project/smoke.py). Measured with `make smoke-local`: v1 and v2 0.96, the NO-GO
+  # v3 0.69 (it still gets both right, but is much less sure). 0.8 sits between them, so this
+  # check catches v3 as well as identity.gate does. Closer to 0.96 would also fail a GO model
+  # that is just a little less sure of itself.
+  min_probability_spread: 0.8
 
 load:
   # Estimates. The bank made ~41 000 calls in 26 months, about 50 a day, from a call centre.

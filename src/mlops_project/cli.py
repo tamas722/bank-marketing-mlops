@@ -352,6 +352,39 @@ def cmd_release_value(settings: Settings, args) -> None:
     print(value(load_release(settings.project_root / "release.yaml"), args.key))
 
 
+def _min_spread(settings: Settings) -> float:
+    from .release import load_release, value
+
+    return float(value(load_release(settings.project_root / "release.yaml"), "smoke.min_probability_spread"))
+
+
+def _smoke_exit(report: dict, target: str) -> None:
+    from .smoke import format_smoke
+
+    print(format_smoke(report, target))
+    if report["verdict"] != "PASS":
+        raise SystemExit(1)
+
+
+def cmd_smoke_local(settings: Settings, args) -> None:
+    """HW4 R4: the smoke test in-process, against model-store/<version>."""
+    from .smoke import smoke_store_version
+
+    version = args.store_version or "v1"
+    report = smoke_store_version(settings, version, min_spread=_min_spread(settings))
+    _smoke_exit(report, f"model-store/{version} (in-process)")
+
+
+def cmd_smoke(settings: Settings, args) -> None:
+    """HW4 R4: the smoke test against a deployed endpoint (--url, and --host for the gateway)."""
+    from .smoke import smoke_endpoint
+
+    if not args.url:
+        raise ValueError("give the endpoint with --url (make smoke URL=...)")
+    report = smoke_endpoint(args.url, host=args.host, version=args.store_version, min_spread=_min_spread(settings))
+    _smoke_exit(report, f"{args.url}" + (f" (Host: {args.host})" if args.host else ""))
+
+
 COMMANDS = {
     "validate": cmd_validate,
     "prepare": cmd_prepare,
@@ -379,6 +412,8 @@ COMMANDS = {
     "store-list": cmd_store_list,
     "release-check": cmd_release_check,
     "release-value": cmd_release_value,
+    "smoke-local": cmd_smoke_local,
+    "smoke": cmd_smoke,
 }
 
 
@@ -400,6 +435,8 @@ def main() -> None:
     parser.add_argument("--store-version", help="model-publish: the store version, such as v1")
     parser.add_argument("--force", action="store_true", help="model-publish: publish even without a GO")
     parser.add_argument("--key", help="release-value: a dotted key of release.yaml, such as canary.percent")
+    parser.add_argument("--url", help="smoke: the endpoint's base URL")
+    parser.add_argument("--host", help="smoke: the Host header (the KServe gateway routes on it)")
     args = parser.parse_args()
 
     settings = load_settings()
