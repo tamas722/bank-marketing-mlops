@@ -93,6 +93,13 @@ make dvc-push
 | `make serve` | a deployment cron-ütemezéssel és a folyamat, ami végrehajtja (`CRON="..."`) |
 | `make history` / `make flow-log` | a Prefect futásai, újrapróbálásai, deploymentjei / a futási rekordok |
 | `make flow-fail-demo` / `make flow-gate-demo` / `make retry-demo` | a HW3 bemutatói (lásd `docs/hw3.md`) |
+| `make serve-api` / `make predict-example` / `make predict-bad` | HW4: a szolgáltatás a gépen (5540) / egy jó és egy rossz kérés |
+| `make image` / `make run-image` / `make image-refusal-demo` | a kiszolgáló image (csak GO-ra épül) / futtatása (5542) / a visszautasítás bemutatója |
+| `make model-publish VERSION=v1` / `make model-publish-variant VERSION=v2 C=0.5` / `make store-list` | a modelltár (csak GO-t enged be, `FORCE=1` a rossz modellhez) |
+| `make release-check` / `make smoke-local VERSION=v1` / `make smoke URL=...` | a rollout-terv / a smoke test folyamaton belül / egy végpont ellen |
+| `make kind-up` / `make kserve-install` / `make isvc-deploy` / `make isvc-canary` / `make canary-shift` / `make split-measure` / `make rollback` | a canary és a rollback a kind + KServe klaszteren (lásd `docs/hw4.md`, R9) |
+| `make monitoring-up` / `make alerts-test` / `make alert-demo` | a szolgáltatás és a Prometheus a Compose-ban / a riasztás tesztje / kiváltása |
+| `make replay-batch` / `make drift-report` | a legutolsó held-out sorok a szolgáltatáson át / az Evidently drift riport |
 
 Egy hiperparaméter kipróbálása: írd át a `params.yaml`-ban (például `train.C`), és `make repro`.
 A DVC csak az érintett szakaszokat futtatja újra, és minden tanítás egy új MLflow-futás lesz.
